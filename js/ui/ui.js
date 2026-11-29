@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611292302-5476e4';
-import { paperTexture, inkTexture } from './textures.js?v=202611292302-5476e4';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611292353-1d3d88';
+import { paperTexture, inkTexture } from './textures.js?v=202611292353-1d3d88';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 

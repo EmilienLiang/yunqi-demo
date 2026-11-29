@@ -1,6 +1,6 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild } from './data.js?v=202611292302-5476e4';
+import { withBuild } from './data.js?v=202611292353-1d3d88';
 const LOG = '[云绮传]';
 
 export class Assets {
@@ -105,6 +105,8 @@ export class Assets {
           if (!s) continue;
           for (const c of s.chars || []) {
             const sp = this.sprite(c.look); if (!sp) continue;
+            // 远景且有全身立绘：预载全身静帧（不播视频）
+            if ((c.dist || 'mid') === 'far' && sp.full && sp.full.src) { out.images.add(sp.full.src); continue; }
             const ex = sp.exprs || {};
             const src = ex[c.expr || 'neutral'] || ex.neutral || Object.values(ex)[0];
             if (src) out.images.add(src);

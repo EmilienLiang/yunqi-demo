@@ -10,8 +10,8 @@
 // 站位：manifest 的 scale 是相对身高（1 = 最高的男主），以图层底边中点为锚缩放；两人同框时整体退后（×0.8，以视平线为准）、
 //       左右拉开，说话的人到前面（略大、清晰），另一个略退后带一点虚化；底边截断露在画面里时（远景、两人同框）底部柔和渐隐 + 空气透视。
 // 轮廓外一圈极淡的柔和投影（黑 7%），让浅色衣服从亮背景里分出来；身后背景的局部压暗在背景调色里做（见 spots()）。
-import { clamp, ease, hexToRGB } from '../util.js?v=202611292302-5476e4';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611292302-5476e4';
+import { clamp, ease, hexToRGB } from '../util.js?v=202611292353-1d3d88';
+import { makeVideo, destroyVideo } from '../assets.js?v=202611292353-1d3d88';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -142,6 +142,12 @@ void main(){
   gl_FragColor = vec4(col * a, a);
 }`;
 
+// 全身远景脚下的接地阴影：一块很软的椭圆
+const FOOT_VS = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const FOOT_FS = /* glsl */`
+uniform float uA; varying vec2 vUv;
+void main(){ float d = length((vUv - 0.5) * 2.0); float a = smoothstep(1.0, 0.0, d); a = a * a * uA; if (a < 0.002) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, a); }`;
+
 // 轮廓外的柔和投影：静帧 alpha 两圈模糊（视频与静帧轮廓按 rect 对齐，差一点看不出来），略向下偏
 const HALO_FS = /* glsl */`
 uniform sampler2D uTexA, uTexB; uniform float uMix, uAlpha, uHalo, uFadeB, uFadeP, uFadeK; uniform vec2 uTexel;
@@ -196,6 +202,13 @@ const HALO = 0.07;        // 轮廓外投影的浓度（黑）
 const BOTTOM_MARGIN = 0.03;
 const DROP_MAX = 0.035;   // 为了让底边出画，脸最多下移这么多；还不够就以眼睛为锚放大
 const FADE_LEN = 0.30;    // 底边露在画面里时的渐隐长度（图层高度比例），按露出程度连续启用
+// 远景全身立绘（manifest sprites[].full）：两种定尺寸方式（URL ?far= 切换，供对比）
+//   ground（默认）：眼睛在视平线（与原来的远景半身同一高度）、脚踩在底图的 ground 线上，按这两点定全身高度（相对身高以脚为锚）。
+//          这是平视镜头下“站在那块地上的人”应有的大小；全片 10 处远景，按“头部与原远景一致”算出来的脚全都比地面线低 0.16–0.46 屏高
+//          （8 处直接出了画面下缘），超出任何“小范围贴地”的上限，所以默认用这一种
+//   head：头部大小与眼睛位置和原来的远景半身一致（scaleVsHalf、eye 对齐），脚落到哪里算哪里，再向地面线贴靠，最多 FOOT_SNAP_MAX
+const FOOT_SNAP_MAX = 0.03;   // 贴地修正上限（屏高比例，约 25 px）：脚底向 ground 线靠拢最多这么多，超出的列入 QA 报告
+const FULL_HAZE = 0.06;       // 全身远景的空气透视（很轻，只是略融入环境）
 const PLATE_H = 1.07;
 const R = (a, b) => a + Math.random() * (b - a);
 
@@ -245,7 +258,11 @@ class Actor {
     this.haloMat = new T.ShaderMaterial({ vertexShader: VS, fragmentShader: HALO_FS, uniforms: this.u, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true });
     this.halo = new T.Mesh(this.geo, this.haloMat);
     this.halo.frustumCulled = false;
-    layer.group.add(this.halo, this.mesh);
+    this.footMat = new T.ShaderMaterial({ vertexShader: FOOT_VS, fragmentShader: FOOT_FS, uniforms: { uA: { value: 0 } }, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true });
+    this.footGeo = new T.PlaneGeometry(1, 1);
+    this.foot = new T.Mesh(this.footGeo, this.footMat);
+    this.foot.frustumCulled = false; this.foot.visible = false;
+    layer.group.add(this.foot, this.halo, this.mesh);
     // 视频状态
     this.vids = null;          // { idle:{el,tex,key,p}, talk:{...} }
     this.vGen = 0;             // 每次销毁视频 +1：在途的异步切换据此作废
@@ -268,35 +285,47 @@ class Actor {
   }
 
   /** 设定造型与表情；返回在纹理就绪后 resolve 的 Promise */
-  async setLook(look, expr) {
+  async setLook(look, expr, dist) {
     const A = this.layer.assets;
     const meta = A.sprite(look);
     if (!meta) return false;
-    const lookChanged = look !== this.look;
+    // 远景且造型有全身立绘：改用全身静帧（只有基础表情、没有循环视频；表情切换忽略）
+    const full = dist === 'far' && meta.full && meta.full.src ? meta.full : null;
+    const variant = look + (full ? '#full' : '');
+    const lookChanged = variant !== this.variant;
+    const swapVisible = lookChanged && this.variant && this.look === look && this.anim.alpha > 0.01;   // 同一人半身 ⇄ 全身：先淡出再换
     if (lookChanged && this.vids) this.destroyVideos();
+    this.full = full;                                  // 先定下来：淡出期间也不许再起视频
+    if (swapVisible) {
+      this.swapping = true;
+      await this.tw.to(this.anim, { alpha: 0 }, 0.22, ease.inSine);
+      this.swapping = false; this.swapIn = true;
+      if (this.vids) this.destroyVideos();
+    }
     this.meta = meta;
     this.look = look;
-    // adjust：{exposure: EV, temp: -1…+1}，静帧与视频共用；缺省不变
-    const adj = meta.adjust || {};
+    this.variant = variant;
+    // adjust：{exposure: EV, temp: -1…+1}，静帧与视频共用；缺省不变（全身图可单独给 adjust，没写的沿用造型的）
+    const adj = (full && full.adjust) || meta.adjust || {};
     const k = Math.pow(2, adj.exposure || 0), t = Math.max(-1, Math.min(1, adj.temp || 0));
     const w = [1 + 0.06 * t, 1 + 0.01 * t, 1 - 0.06 * t];
     const wl = 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2];
     this.u.uAdjust.value.set(k * w[0] / wl, k * w[1] / wl, k * w[2] / wl);
     const exprs = meta.exprs || {};
-    const want = exprs[expr] ? expr : exprs.neutral ? 'neutral' : Object.keys(exprs)[0];
-    if (expr && !exprs[expr]) this.layer.noteExpr(look, expr);
-    const src = exprs[want];
+    const want = full ? (this.expr && !lookChanged ? this.expr : 'full') : exprs[expr] ? expr : exprs.neutral ? 'neutral' : Object.keys(exprs)[0];
+    if (!full && expr && !exprs[expr]) this.layer.noteExpr(look, expr);
+    const src = full ? full.src : exprs[want];
     const tex = await A.texture(src, this.layer.owner);
     if (!tex) return false;
-    const eye = meta.eye || [0.5, 0.22];
+    const eye = (full && full.eye) || meta.eye || [0.5, 0.22];
     this.eye = eye;
     this.lum = tex.userData.lum ?? 0.4;      // 不透明部分的平均亮度（浅色衣服判断用）
     this.head = headSpan(tex, eye);           // 头部（含鬓发）横向范围，单人近景站位时防止出画
     this.u.uEyeY.value = 1 - eye[1];
-    this.u.uTexel.value.set(1 / (tex.userData.w || meta.w || 1024), 1 / (tex.userData.h || meta.h || 1536));
+    this.u.uTexel.value.set(1 / (tex.userData.w || (full || meta).w || 1024), 1 / (tex.userData.h || (full || meta).h || 1536));
     // 这一角色想要的表情（A 档：默认表情或开口时用视频，其余用静帧）
     this.exprWant = expr || 'neutral';
-    if (!this.u.uTexA.value || (lookChanged && this.anim.alpha < 0.01)) {
+    if (!this.u.uTexA.value || (lookChanged && this.anim.alpha < 0.01) || (full && lookChanged)) {
       this.u.uTexA.value = tex; this.u.uTexB.value = tex; this.anim.mix = 0;
     } else if (want !== this.expr || lookChanged) {
       // 表情切换：短促交叉淡化
@@ -316,6 +345,7 @@ class Actor {
     const L = this.layer;
     const aspect = L.aspect;
     const ar = (meta.w && meta.h) ? meta.w / meta.h : 2 / 3;
+    if (this.full && dist === 'far') { this.placeFull(slot, instant); return; }
     // 两人同框：左右拉开；缩小有两种做法（URL ?duo=eye 切回 A，供对比）：
     //   bottom（默认，B）：以底边为锚缩到 duoK（0.8–0.9，默认 0.9），两人都实到屏幕下缘，头顶相应降低
     //   eye（A）：以视平线为准缩到 0.8，眼睛仍在视平线附近，底边露在画面里（靠渐隐）
@@ -361,7 +391,56 @@ class Actor {
     this.slot = slot; this.dist = dist;
     const target = { x, y, H, W };
     this.posT = target;                  // 目标站位（截图脚本据此判断站位补间是否走完）
-    if (instant) Object.assign(this.pos, target);
+    if (instant || this.swapIn) Object.assign(this.pos, target);
+    else this.tw.to(this.pos, target, 1.1, ease.inOutCubic);
+  }
+
+  /**
+   * 远景全身立绘的站位。先按原来远景半身的规则算出眼睛位置与半身显示高度（含相对身高，以半身底边为锚），
+   *   head：全身高度 = 半身高度 × scaleVsHalf（头部大小一致），眼睛对齐；脚底再向 ground 线贴靠，最多 FOOT_SNAP_MAX
+   *   ground：身高 1 的人眼睛在原位置、脚踩 ground 线，据此定全身高度；相对身高以脚为锚缩小
+   * 结果记在 this.footFit（脚底与 ground 线的偏差、贴靠量），QA 脚本据此列出超限的情况。
+   */
+  placeFull(slot, instant) {
+    const L = this.layer, meta = this.meta || {}, f = this.full, d = DIST.far;
+    const aspect = L.aspect;
+    const halfEye = meta.eye || [0.5, 0.22];
+    const horizon = 0.5 + ((L.eyeline ?? 0.37) - 0.5) * PLATE_H;
+    const sx = SLOT[slot] ?? 0.5;
+    const ex = (sx - 0.5) * aspect;
+    const ey1 = 0.5 - (horizon - d.up);                       // 身高 1 的人（半身规则）的眼睛
+    const s = clamp(Number(meta.scale) || 1, 0.6, 1.2);
+    const fe = f.eye || [0.5, 0.15], footRow = f.foot ?? 0.97, ar = (f.w && f.h) ? f.w / f.h : 0.5625;
+    const groundY = L.ground != null ? (0.5 - L.ground) * PLATE_H : null;
+    let H, eyeY, snap = 0, dev = null;
+    if (L.farMode === 'ground' && groundY != null && ey1 - groundY > 0.05) {
+      const H1 = (ey1 - groundY) / (footRow - fe[1]);         // 身高 1：眼睛在原位、脚在地面线
+      H = H1 * s;
+      eyeY = groundY + (footRow - fe[1]) * H;                  // 以脚为锚缩小：矮的人眼睛更低
+      dev = 0;
+    } else {
+      const bottom = ey1 - (1 - halfEye[1]) * d.H;             // 原远景半身的底边（相对身高以它为锚）
+      const halfH = d.H * s;
+      eyeY = bottom + (1 - halfEye[1]) * halfH;
+      H = halfH * (f.scaleVsHalf || 1.5);
+      if (groundY != null) {
+        const footY = eyeY - (footRow - fe[1]) * H;
+        dev = footY - groundY;                                 // 正 = 悬空在地面线以上，负 = 低于地面线（陷进地面）
+        snap = clamp(-dev, -FOOT_SNAP_MAX, FOOT_SNAP_MAX);
+        eyeY += snap;
+      }
+    }
+    const W = H * ar;
+    const x = ex - (fe[0] - 0.5) * W;
+    const y = eyeY - (0.5 - fe[1]) * H;
+    this.footFit = { mode: L.farMode, dev, snap, footY: y + (0.5 - footRow) * H, groundY, H };
+    this.cover = false;
+    this.fit = { drop: 0, grow: 1 };
+    this.slot = slot; this.dist = 'far';
+    const target = { x, y, H, W };
+    this.posT = target;
+    const now = instant || this.swapIn;
+    if (now) Object.assign(this.pos, target);
     else this.tw.to(this.pos, target, 1.1, ease.inOutCubic);
   }
 
@@ -481,6 +560,7 @@ class Actor {
   }
 
   wantVideo() {
+    if (this.full || this.swapping) return false;   // 全身远景只有静帧；半身 ⇄ 全身切换的淡出期间也不起视频
     if (!this.meta || !this.meta.video || !this.layer.videoAllowed || this.anim.alpha < 0.05 || this.leaving) return false;
     return this.talking || this.exprWant === this.vbase || !(this.meta.exprs || {})[this.exprWant];
   }
@@ -632,8 +712,16 @@ class Actor {
     const far = this.dist === 'far' ? 1 : 0;
     u.uFadeB.value = FADE_LEN;
     u.uFadeP.value = 1.7;
-    u.uFadeK.value = this.exposeK ?? (this.cover ? 0 : 1);
-    u.uHazeAmt.value = 0.13 * far;
+    u.uFadeK.value = this.full ? 0 : (this.exposeK ?? (this.cover ? 0 : 1));   // 全身图没有截断线，不渐隐
+    u.uHazeAmt.value = (this.full ? FULL_HAZE : 0.13) * far;
+    // 全身远景：脚下一块很软的接地阴影
+    if (this.full && this.footFit) {
+      const fw = p.W * s * 0.62;
+      this.foot.visible = a.alpha > 0.01;
+      this.foot.position.set(p.x + a.ox + (((this.full.eye || [0.5])[0]) - 0.5) * p.W * s * 0.3, this.footFit.footY + a.oy + 0.004, 0);
+      this.foot.scale.set(fw, fw * 0.16, 1);
+      this.footMat.uniforms.uA.value = 0.3 * a.alpha;
+    } else this.foot.visible = false;
     if (env.haze) u.uHazeC.value.fromArray(env.haze);
     u.uHalo.value = HALO * (this.ready ? 1 : 0);
     const g = env.grade;
@@ -663,8 +751,8 @@ class Actor {
   dispose() {
     this.disposed = true;
     this.destroyVideos();
-    this.layer.group.remove(this.mesh, this.halo);
-    this.geo.dispose(); this.mat.dispose(); this.haloMat.dispose();
+    this.layer.group.remove(this.mesh, this.halo, this.foot);
+    this.geo.dispose(); this.mat.dispose(); this.haloMat.dispose(); this.footGeo.dispose(); this.footMat.dispose();
   }
 }
 
@@ -686,6 +774,8 @@ export class CharacterLayer {
     this.duo = false;          // 两个及以上（非远景）人物同框
     this.duoMode = 'bottom';   // 两人同框的缩小方式：'bottom'（以底边为锚，默认）| 'eye'（以视平线为准，?duo=eye 对比用）
     this.duoK = 0.9;           // 'bottom' 方式的缩放系数（0.8–0.9；0.9 时三个同框画面两张脸都不重叠）
+    this.farMode = 'ground';   // 远景全身立绘的定尺寸方式：'ground'（眼睛在视平线、脚踩地面线，默认）| 'head'（头部大小与原远景一致，?far=head）
+    this.ground = null;        // 当前底图的地面线（manifest plates[].ground，自上而下 0..1）
     this.frontId = null;       // 两人同框时在前面的人（最近一个说话的人）
   }
   has(id) { const a = this.actors.get(id); return !!(a && !a.leaving); }
@@ -727,9 +817,10 @@ export class CharacterLayer {
       a.outStyle = c.out || 'fade';
       a.order = order++;
       jobs.push((async () => {
-        const ok = await a.setLook(look, c.expr || 'neutral');
+        const ok = await a.setLook(look, c.expr || 'neutral', c.dist || 'mid');
         if (!ok) { a.dispose(); this.actors.delete(id); return; }
         a.place(c.slot || 'C', c.dist || 'mid', isNew);
+        if (a.swapIn) { a.swapIn = false; this.tweens.to(a.anim, { alpha: 1 }, 0.35, ease.outSine); }
         if (isNew) await a.enter(c.in || 'fade');
       })());
     }
@@ -743,7 +834,7 @@ export class CharacterLayer {
     const rank = { far: 0, mid: 1, close: 2 };
     const fr = a => (this.duo && a.dist !== 'far' ? (a.id === this.frontId ? 1 : 0) : 0);
     const list = [...this.actors.values()].sort((x, y) => (x.dist === 'far' ? 0 : 1) - (y.dist === 'far' ? 0 : 1) || fr(x) - fr(y) || (rank[x.dist] ?? 1) - (rank[y.dist] ?? 1) || x.order - y.order);
-    list.forEach((a, i) => { a.halo.renderOrder = 10 + i * 2; a.mesh.renderOrder = 11 + i * 2; });
+    list.forEach((a, i) => { a.foot.renderOrder = 10 + i * 3; a.halo.renderOrder = 11 + i * 3; a.mesh.renderOrder = 12 + i * 3; });
   }
 
   /**

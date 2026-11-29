@@ -1,6 +1,6 @@
 // 近景层：第一人称的手、镜中倒影、全屏高潮镜头（clip）。
-import { ease } from '../util.js?v=202611292302-5476e4';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611292302-5476e4';
+import { ease } from '../util.js?v=202611292353-1d3d88';
+import { makeVideo, destroyVideo } from '../assets.js?v=202611292353-1d3d88';
 const T = window.YQThree;
 
 const VS = /* glsl */`

@@ -1,15 +1,15 @@
 // 舞台：把各层组装进两个场景（背景 / 前景），按镜头参数做分层视差，交给后期合成。
 //   背景场景：底图 → 环境光效（辉光、窗光尘埃）→ 后层粒子
 //   前景场景：角色（含阴影）→ 前层粒子 → 第一人称的手 → 镜中倒影 → 高潮镜头
-import { clamp, damp, ease } from '../util.js?v=202611292302-5476e4';
-import { Post } from './post.js?v=202611292302-5476e4';
-import { CameraRig } from './camera.js?v=202611292302-5476e4';
-import { PlateLayer } from './plate.js?v=202611292302-5476e4';
-import { FxSystem } from './particles.js?v=202611292302-5476e4';
-import { CharacterLayer } from './characters.js?v=202611292302-5476e4';
-import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292302-5476e4';
-import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292302-5476e4';
-import { VideoBudget } from '../assets.js?v=202611292302-5476e4';
+import { clamp, damp, ease } from '../util.js?v=202611292353-1d3d88';
+import { Post } from './post.js?v=202611292353-1d3d88';
+import { CameraRig } from './camera.js?v=202611292353-1d3d88';
+import { PlateLayer } from './plate.js?v=202611292353-1d3d88';
+import { FxSystem } from './particles.js?v=202611292353-1d3d88';
+import { CharacterLayer } from './characters.js?v=202611292353-1d3d88';
+import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292353-1d3d88';
+import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292353-1d3d88';
+import { VideoBudget } from '../assets.js?v=202611292353-1d3d88';
 const T = window.YQThree;
 
 export class Stage {
@@ -96,6 +96,7 @@ export class Stage {
     this.plateLum = tex && tex.userData.lum != null ? tex.userData.lum : 0.3;
     this.plateMean = tex && tex.userData.mean ? tex.userData.mean : null;
     this.chars.eyeline = meta && meta.eyeline != null ? meta.eyeline : null;
+    this.chars.ground = meta && meta.ground != null ? meta.ground : null;
     this.chars.relayout();
     this.fx.areaW = this.plate.width;
     if (fx) this.fx.setSet(meta ? meta.fx || [] : []);
@@ -110,6 +111,7 @@ export class Stage {
     this.plate.set(meta, tex, 0);
     this.plateId = id;
     this.chars.eyeline = null;
+    this.chars.ground = null;
     this.fx.areaW = this.plate.width;
     if (this.onPlateChange) this.onPlateChange(meta ? this.assets.url(meta.thumb || meta.src) : null);
   }
@@ -216,6 +218,7 @@ export class Stage {
     { const ms = 1 + (o.zoom - 1) * 0.5; this.gMirror.position.set(-o.lx * 0.01, -o.ly * 0.01, 0); this.gMirror.scale.set(ms, ms, 1); }
     this.camera.position.set(o.hx, o.hy, 5);
     this.camera.rotation.z = o.roll;
+    this.guardFaces(o);
     this.guardBottoms(o);
 
     // 主光（换算到角色组坐标）用于边缘光方向
@@ -265,6 +268,38 @@ export class Stage {
       lid: clipOn ? f.lid * (1 - this.clip.anim.a) : f.lid, fade: clipOn ? f.fade * (1 - this.clip.anim.a) : f.fade,
       time: this.time, aspect: this.aspect, grade: g, satMul: f.satMul, bloomFromMain: this.clip.playing,
     });
+  }
+
+  /**
+   * 两人同框的“脸不出画”保护：镜头推近或环顾时，人物层以焦点为中心放大/平移，可能把同框的另一个人的脸推出画面
+   * （例：S12.06 推近后，L 位的穗禾半张脸出了左边缘）。这里按当前帧的镜头算出每张脸（眼睛左右各 FACE_HALF 个图宽，
+   * 只算脸本身、不算鬓发发饰）在屏幕上的左右范围；有一张要出画（离边缘不足 2% 画宽），就把人物层整体往回带，
+   * 两张脸都放不下时取两边的折中。随镜头连续变化，不跳变；单人与远景不参与（单人近景另有站位时的保护）。
+   */
+  guardFaces(o) {
+    this.faceGuard = 0;
+    const L = this.chars;
+    if (!L.duo) return;
+    const FACE_HALF = 0.085, g = this.gChar, a2 = this.aspect / 2, m = 0.02 * this.aspect;
+    const cs = Math.cos(o.roll), sn = Math.sin(o.roll);
+    const vx = (x, y) => cs * (g.position.x + g.scale.x * x - o.hx) + sn * (g.position.y + g.scale.y * y - o.hy);
+    let lo = -Infinity, hi = Infinity, any = false;
+    for (const a of L.actors.values()) {
+      if (a.leaving || a.dist === 'far' || !a.ready || a.anim.alpha < 0.05) continue;
+      const p = a.pos, e = a.eye || [0.5, 0.22];
+      const sc = a.anim.scale * (0.95 + 0.07 * a.anim.front);
+      const W = p.W * sc, cx = p.x + a.anim.ox + (e[0] - 0.5) * W, cy = p.y + (0.5 - e[1]) * p.H;
+      const l = vx(cx - FACE_HALF * W, cy), r = vx(cx + FACE_HALF * W, cy);
+      lo = Math.max(lo, (-a2 + m) - l);        // 需要右移至少这么多，左边才不出画
+      hi = Math.min(hi, (a2 - m) - r);         // 最多能右移这么多，右边才不出画
+      any = true;
+    }
+    if (!any) return;
+    let dx = 0;
+    if (lo > hi) dx = (lo + hi) / 2;           // 两张脸放不下：两边折中
+    else if (lo > 0) dx = lo;
+    else if (hi < 0) dx = hi;
+    if (dx !== 0) { g.position.x += dx / cs; this.faceGuard = dx; }
   }
 
   /**
