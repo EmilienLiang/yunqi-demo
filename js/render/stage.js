@@ -1,15 +1,15 @@
 // 舞台：把各层组装进两个场景（背景 / 前景），按镜头参数做分层视差，交给后期合成。
 //   背景场景：底图 → 环境光效（辉光、窗光尘埃）→ 后层粒子
 //   前景场景：角色（含阴影）→ 前层粒子 → 第一人称的手 → 镜中倒影 → 高潮镜头
-import { clamp, damp, ease } from '../util.js?v=202611292001-93c19d';
-import { Post } from './post.js?v=202611292001-93c19d';
-import { CameraRig } from './camera.js?v=202611292001-93c19d';
-import { PlateLayer } from './plate.js?v=202611292001-93c19d';
-import { FxSystem } from './particles.js?v=202611292001-93c19d';
-import { CharacterLayer } from './characters.js?v=202611292001-93c19d';
-import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292001-93c19d';
-import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292001-93c19d';
-import { VideoBudget } from '../assets.js?v=202611292001-93c19d';
+import { clamp, damp, ease } from '../util.js?v=202611292302-5476e4';
+import { Post } from './post.js?v=202611292302-5476e4';
+import { CameraRig } from './camera.js?v=202611292302-5476e4';
+import { PlateLayer } from './plate.js?v=202611292302-5476e4';
+import { FxSystem } from './particles.js?v=202611292302-5476e4';
+import { CharacterLayer } from './characters.js?v=202611292302-5476e4';
+import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292302-5476e4';
+import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292302-5476e4';
+import { VideoBudget } from '../assets.js?v=202611292302-5476e4';
 const T = window.YQThree;
 
 export class Stage {
@@ -216,6 +216,7 @@ export class Stage {
     { const ms = 1 + (o.zoom - 1) * 0.5; this.gMirror.position.set(-o.lx * 0.01, -o.ly * 0.01, 0); this.gMirror.scale.set(ms, ms, 1); }
     this.camera.position.set(o.hx, o.hy, 5);
     this.camera.rotation.z = o.roll;
+    this.guardBottoms(o);
 
     // 主光（换算到角色组坐标）用于边缘光方向
     const kl = this.plate.keyLight();
@@ -264,6 +265,44 @@ export class Stage {
       lid: clipOn ? f.lid * (1 - this.clip.anim.a) : f.lid, fade: clipOn ? f.fade * (1 - this.clip.anim.a) : f.fade,
       time: this.time, aspect: this.aspect, grade: g, satMul: f.satMul, bloomFromMain: this.clip.playing,
     });
+  }
+
+  /**
+   * 底边保护 + 底部渐隐程度。
+   * 1. 应当被屏幕下缘裁切的人物（单人中景/近景、“底边为锚”的同框）：站位时已留 BOTTOM_MARGIN 的静态余量；
+   *    玩家拖动环顾 / 陀螺仪把镜头压得很低、又推近时，余量可能不够——这里按当前帧的镜头（层位移、手持、滚转）精确算出
+   *    这些人物底边在屏幕上的最高点，超过“屏幕下缘以下 0.4%”就把人物层整体压低到刚好不露（只压低不抬高，随镜头连续变化）。
+   * 2. 每个人物的 exposeK（0..1）：底边可见部分在屏幕上的最高点从下缘以下 0.4% 到下缘以上 5% 之间连续过渡；
+   *    人物着色器据此启用底部渐隐（0 = 一直实到屏幕下缘）。
+   */
+  guardBottoms(o) {
+    const g = this.gChar, a2 = this.aspect / 2, lim = -0.5 - 0.004;
+    const cs = Math.cos(o.roll), sn = Math.sin(o.roll);
+    // 角色组坐标 → 镜头坐标（屏幕：x ∈ [-a/2, a/2]，y ∈ [-0.5, 0.5]）
+    const view = (x, y) => { const wx = g.position.x + g.scale.x * x - o.hx, wy = g.position.y + g.scale.y * y - o.hy; return [cs * wx + sn * wy, -sn * wx + cs * wy]; };
+    // 底边（一条水平线段）在屏幕宽度范围内的最高点；整段都在屏幕左右以外时返回 null
+    const top = a => {
+      const sc = a.anim.scale * (this.chars.duo && a.dist !== 'far' ? 0.95 + 0.07 * a.anim.front : 1);
+      const cx = a.pos.x + a.anim.ox, hw = a.pos.W * sc / 2, by = a.bottomY();
+      const [x1, y1] = view(cx - hw, by), [x2, y2] = view(cx + hw, by);
+      const lo = Math.max(-a2, Math.min(x1, x2)), hi = Math.min(a2, Math.max(x1, x2));
+      if (lo > hi) return null;
+      const at = x => (x2 === x1 ? y1 : y1 + (y2 - y1) * (x - x1) / (x2 - x1));
+      return Math.max(at(lo), at(hi));
+    };
+    let worst = -Infinity;
+    for (const a of this.chars.actors.values()) {
+      if (!a.cover || a.leaving || !a.ready || a.anim.alpha < 0.01) continue;
+      const t = top(a);
+      if (t != null && t > worst) worst = t;
+    }
+    this.bottomGuard = worst > lim ? (worst - lim) / cs : 0;
+    if (this.bottomGuard > 0) g.position.y -= this.bottomGuard;
+    for (const a of this.chars.actors.values()) {
+      const t = top(a);
+      a.exposeK = t == null ? 0 : Math.min(1, Math.max(0, (t - lim) / (0.05 + 0.004)));
+      a.exposeK = a.exposeK * a.exposeK * (3 - 2 * a.exposeK);
+    }
   }
 
   /**

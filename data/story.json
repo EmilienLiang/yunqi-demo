@@ -357,11 +357,11 @@
   },
   "self": {
    "name": "云绮",
-   "voice": "ICL_uranus_zh_female_chengshujiejie_tob",
+   "voice": "ICL_uranus_zh_female_wumeiyujie_tob",
    "rate": 0,
    "emotion": "auto",
    "emotionScale": null,
-   "voiceInner": "ICL_uranus_zh_female_chengshujiejie_tob",
+   "voiceInner": "ICL_uranus_zh_female_wumeiyujie_tob",
    "rateInner": 0,
    "emotionInner": "auto",
    "emotionScaleInner": null,
@@ -369,7 +369,7 @@
    "voiceInnerRole": "01OS",
    "voiceAlt": {
     "01Q": {
-     "voice": "ICL_uranus_zh_female_chengshujiejie_tob",
+     "voice": "ICL_uranus_zh_female_wumeiyujie_tob",
      "rate": 0,
      "emotion": "auto",
      "emotionScale": null
@@ -19567,6 +19567,7 @@
      "kind": "speech",
      "src": 2,
      "who": "36",
+     "rate": 25,
      "offscreen": true,
      "text": "快去告诉二小姐！她在院里摔东西了！",
      "subs": [

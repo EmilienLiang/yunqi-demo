@@ -1,15 +1,15 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611292001-93c19d';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611292001-93c19d';
-import { Assets } from './assets.js?v=202611292001-93c19d';
-import { Stage } from './render/stage.js?v=202611292001-93c19d';
-import { AudioEngine } from './audio/engine.js?v=202611292001-93c19d';
-import { UI } from './ui/ui.js?v=202611292001-93c19d';
-import { Input } from './ui/input.js?v=202611292001-93c19d';
-import { GameState } from './game/state.js?v=202611292001-93c19d';
-import { Director } from './game/director.js?v=202611292001-93c19d';
-import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611292001-93c19d';
+import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611292302-5476e4';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611292302-5476e4';
+import { Assets } from './assets.js?v=202611292302-5476e4';
+import { Stage } from './render/stage.js?v=202611292302-5476e4';
+import { AudioEngine } from './audio/engine.js?v=202611292302-5476e4';
+import { UI } from './ui/ui.js?v=202611292302-5476e4';
+import { Input } from './ui/input.js?v=202611292302-5476e4';
+import { GameState } from './game/state.js?v=202611292302-5476e4';
+import { Director } from './game/director.js?v=202611292302-5476e4';
+import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611292302-5476e4';
 
 const LOG = '[云绮传]';
 const DEFAULT_HOOK = '她们给我送了三天燕窝，只等着看我毁了脸。我让她们天天收到空碗。';
@@ -33,6 +33,7 @@ async function boot() {
 
   const stageEl = $('#stage');
   const stage = new Stage($('#gl'), { assets, tweens, audio });
+  stage.chars.duoMode = params.duo; stage.chars.duoK = params.duoK;
   const ui = new UI(stageEl, { story, state, audio });
   ui.applySkin(assets);
   const input = new Input(stageEl);

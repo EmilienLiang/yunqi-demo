@@ -1,6 +1,6 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild } from './data.js?v=202611292001-93c19d';
+import { withBuild } from './data.js?v=202611292302-5476e4';
 const LOG = '[云绮传]';
 
 export class Assets {

@@ -215,6 +215,8 @@ export function parseParams() {
     fps: q.get('fps') === '1',
     title: q.get('title'),          // title=0 跳过标题页
     hold: q.get('hold') === '1',    // 自动模式下停在动作/选择处，便于截图
+    duo: q.get('duo') === 'eye' ? 'eye' : 'bottom',          // 两人同框的缩小方式：bottom（以底边为锚，默认）| eye（以视平线为准，对比用）
+    duoK: Math.min(0.9, Math.max(0.8, parseFloat(q.get('duok')) || 0.9)),   // bottom 方式的缩放系数（0.8–0.9）
   };
 }
 

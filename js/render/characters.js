@@ -10,8 +10,8 @@
 // 站位：manifest 的 scale 是相对身高（1 = 最高的男主），以图层底边中点为锚缩放；两人同框时整体退后（×0.8，以视平线为准）、
 //       左右拉开，说话的人到前面（略大、清晰），另一个略退后带一点虚化；底边截断露在画面里时（远景、两人同框）底部柔和渐隐 + 空气透视。
 // 轮廓外一圈极淡的柔和投影（黑 7%），让浅色衣服从亮背景里分出来；身后背景的局部压暗在背景调色里做（见 spots()）。
-import { clamp, ease, hexToRGB } from '../util.js?v=202611292001-93c19d';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611292001-93c19d';
+import { clamp, ease, hexToRGB } from '../util.js?v=202611292302-5476e4';
+import { makeVideo, destroyVideo } from '../assets.js?v=202611292302-5476e4';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -55,7 +55,7 @@ uniform vec2 uVTexel, uTexel;
 uniform float uAlpha, uBlur, uDim, uFadeB, uExposure, uRim, uLift, uAmbAmt;
 uniform vec3 uAmb, uRimC; uniform vec2 uRimDir;
 uniform vec3 uAdjust;                  // manifest sprite.adjust：曝光（2^EV）与冷暖（乘性，已归一保持亮度）
-uniform vec3 uHazeC; uniform float uHazeAmt, uFadeP;   // 远景的空气透视；底部渐隐的曲线
+uniform vec3 uHazeC; uniform float uHazeAmt, uFadeP, uFadeK;   // 远景的空气透视；底部渐隐的曲线与启用程度（0 = 实到屏幕下缘）
 varying vec2 vUv;
 
 vec2 cc(vec3 c){ float y = dot(c, vec3(0.299, 0.587, 0.114)); return vec2((c.b - y) * 0.565, (c.r - y) * 0.713); }
@@ -138,13 +138,13 @@ void main(){
   // 空气透视（远景）：向背景的平均色略微靠拢，越往下越明显，截断处融进环境
   if (uHazeAmt > 0.001) col = mix(col, uHazeC, uHazeAmt * (0.65 + 0.35 * (1.0 - smoothstep(0.0, 0.5, vUv.y))));
   col = min(col, vec3(1.0));
-  float a = c.a * pow(smoothstep(0.0, uFadeB, vUv.y), uFadeP) * uAlpha;
+  float a = c.a * mix(1.0, pow(smoothstep(0.0, uFadeB, vUv.y), uFadeP), uFadeK) * uAlpha;
   gl_FragColor = vec4(col * a, a);
 }`;
 
 // 轮廓外的柔和投影：静帧 alpha 两圈模糊（视频与静帧轮廓按 rect 对齐，差一点看不出来），略向下偏
 const HALO_FS = /* glsl */`
-uniform sampler2D uTexA, uTexB; uniform float uMix, uAlpha, uHalo, uFadeB, uFadeP; uniform vec2 uTexel;
+uniform sampler2D uTexA, uTexB; uniform float uMix, uAlpha, uHalo, uFadeB, uFadeP, uFadeK; uniform vec2 uTexel;
 varying vec2 vUv;
 float sa(vec2 uv){ float a = texture2D(uTexA, uv).a; if (uMix > 0.001) a = mix(a, texture2D(uTexB, uv).a, uMix); return a; }
 void main(){
@@ -155,7 +155,7 @@ void main(){
   a += (sa(uv + vec2(r1.x, 0.0)) + sa(uv - vec2(r1.x, 0.0)) + sa(uv + vec2(0.0, r1.y)) + sa(uv - vec2(0.0, r1.y))) * 0.09;
   a += (sa(uv + r1 * vec2(0.7, 0.7)) + sa(uv + r1 * vec2(-0.7, 0.7)) + sa(uv + r1 * vec2(0.7, -0.7)) + sa(uv + r1 * vec2(-0.7, -0.7))) * 0.06;
   a += (sa(uv + vec2(r2.x, 0.0)) + sa(uv - vec2(r2.x, 0.0)) + sa(uv + vec2(0.0, r2.y)) + sa(uv - vec2(0.0, r2.y))) * 0.05;
-  a *= uHalo * uAlpha * pow(smoothstep(0.0, uFadeB, vUv.y), uFadeP);
+  a *= uHalo * uAlpha * mix(1.0, pow(smoothstep(0.0, uFadeB, vUv.y), uFadeP), uFadeK);
   if (a < 0.002) discard;
   gl_FragColor = vec4(0.0, 0.0, 0.0, a);
 }`;
@@ -190,6 +190,12 @@ const DIST = { close: { H: 1.12, up: 0.07 }, mid: { H: 0.82, up: 0.045 }, far: {
 const DUO = 0.8;          // 两人同框：各自再缩到约 0.8（相当于镜头退后，以视平线为准）
 const DUO_SPREAD = 1.25;  // 两人同框：站位向左右拉开（L 0.26→0.20，R 0.74→0.80）
 const HALO = 0.07;        // 轮廓外投影的浓度（黑）
+// 底边安全余量（屏高比例）：单人中景/近景的图层底边至少在屏幕下缘以下这么多。
+// 覆盖数据驱动的镜头（下俯最多 0.27、推近最多 1.31）、手持呼吸、震动、滚转、醉意晃动、入场的轻微上弹——实测与推算见 QA 报告；
+// 玩家拖动环顾 / 陀螺仪的极端俯视再由舞台每帧的“底边保护”精确兜底（stage.js）
+const BOTTOM_MARGIN = 0.03;
+const DROP_MAX = 0.035;   // 为了让底边出画，脸最多下移这么多；还不够就以眼睛为锚放大
+const FADE_LEN = 0.30;    // 底边露在画面里时的渐隐长度（图层高度比例），按露出程度连续启用
 const PLATE_H = 1.07;
 const R = (a, b) => a + Math.random() * (b - a);
 
@@ -228,7 +234,7 @@ class Actor {
       uVTexel: { value: new T.Vector2(1 / 1080, 1 / 1920) }, uTexel: { value: new T.Vector2(1 / 1024, 1 / 1536) },
       uAlpha: { value: 0 }, uBlur: { value: 0 }, uDim: { value: 0 }, uFadeB: { value: 0.16 }, uExposure: { value: 1 }, uLift: { value: 0.06 },
       uAmb: { value: new T.Vector3(1, 1, 1) }, uAmbAmt: { value: 0 }, uAdjust: { value: new T.Vector3(1, 1, 1) },
-      uHazeC: { value: new T.Vector3(0.8, 0.8, 0.8) }, uHazeAmt: { value: 0 }, uFadeP: { value: 1 }, uHalo: { value: 0 },
+      uHazeC: { value: new T.Vector3(0.8, 0.8, 0.8) }, uHazeAmt: { value: 0 }, uFadeP: { value: 1 }, uFadeK: { value: 0 }, uHalo: { value: 0 },
       uRimC: { value: new T.Vector3(1, 0.8, 0.6) }, uRimDir: { value: new T.Vector2(0, 1) }, uRim: { value: 0.6 },
     };
     this.mat = new T.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true });
@@ -307,25 +313,42 @@ class Actor {
   place(slot, dist, instant) {
     const d = DIST[dist] || DIST.mid;
     const meta = this.meta || {};
-    const aspect = this.layer.aspect;
+    const L = this.layer;
+    const aspect = L.aspect;
     const ar = (meta.w && meta.h) ? meta.w / meta.h : 2 / 3;
-    // 两人同框：整体退后（以视平线为准缩小）并左右拉开；远景人物不参与
-    const duo = this.layer.duo && dist !== 'far';
-    const k = duo ? DUO : 1;
-    const H0 = d.H * k, W0 = H0 * ar;
+    // 两人同框：左右拉开；缩小有两种做法（URL ?duo=eye 切回 A，供对比）：
+    //   bottom（默认，B）：以底边为锚缩到 duoK（0.8–0.9，默认 0.9），两人都实到屏幕下缘，头顶相应降低
+    //   eye（A）：以视平线为准缩到 0.8，眼睛仍在视平线附近，底边露在画面里（靠渐隐）
+    const duo = L.duo && dist !== 'far';
+    const duoBottom = duo && L.duoMode === 'bottom';
+    const k = duo && !duoBottom ? DUO : 1;
+    let H0 = d.H * k, W0 = H0 * ar;
     const eye = this.eye || [0.5, 0.22];
     // 视平线：manifest 的 eyeline 是底图上的高度（0..1），换算到屏幕；缺省 0.37
-    const horizon = 0.5 + ((this.layer.eyeline ?? 0.37) - 0.5) * PLATE_H;
+    const horizon = 0.5 + ((L.eyeline ?? 0.37) - 0.5) * PLATE_H;
     let sx = ((dist === 'close' && !duo ? SLOT_CLOSE[slot] : null) ?? SLOT[slot] ?? 0.5);
     if (duo) sx = 0.5 + (sx - 0.5) * DUO_SPREAD;
     const ex = (sx - 0.5) * aspect;
-    const ey = 0.5 - (horizon - d.up * k);
-    // 先按“最高的人”（scale 1）定位，再以图层底边中点为锚按相对身高缩放：矮的人头顶自然更低
-    let x = ex - (eye[0] - 0.5) * W0;
-    const y0 = ey - (0.5 - eye[1]) * H0;
-    const bottom = y0 - H0 / 2;
-    const s = clamp(Number(meta.scale) || 1, 0.6, 1.2);
+    let ey = 0.5 - (horizon - d.up * k);
+    let bottom = ey - (1 - eye[1]) * H0;
+    // 单人中景/近景（以及“底边为锚”的两人同框）：图层底边必须在屏幕下缘以外 BOTTOM_MARGIN（立绘被屏幕下缘自然裁切，不再渐隐）。
+    // 不够时先整体下移（最多 DROP_MAX），仍不够再以眼睛为锚放大——脸的位置与大小尽量少变
+    this.cover = (!duo && (dist === 'mid' || dist === 'close')) || duoBottom;
+    this.fit = { drop: 0, grow: 1 };
+    if (this.cover) {
+      const need = bottom - (-0.5 - BOTTOM_MARGIN);
+      if (need > 0) {
+        const drop = Math.min(need, DROP_MAX), rest = need - drop;
+        ey -= drop; bottom -= drop;
+        const grow = rest > 0 ? 1 + rest / (ey - bottom) : 1;
+        H0 *= grow; W0 *= grow; bottom = ey - (1 - eye[1]) * H0;
+        this.fit = { drop, grow };
+      }
+    }
+    // 先按“最高的人”（scale 1）定位，再以图层底边中点为锚按相对身高（以及“底边为锚”的同框缩放）缩小：矮的人头顶自然更低，底边不动
+    const s = clamp(Number(meta.scale) || 1, 0.6, 1.2) * (duoBottom ? L.duoK : 1);
     const H = H0 * s, W = W0 * s;
+    let x = ex - (eye[0] - 0.5) * W0 * (duoBottom ? L.duoK : 1);
     const y = bottom + H / 2;
     // 单人近景：头部（含两侧鬓发）不许出画——贴边时往里挪（两人同框、中景、远景的站位规则不变）
     if (!duo && dist === 'close' && this.head) {
@@ -341,6 +364,9 @@ class Actor {
     if (instant) Object.assign(this.pos, target);
     else this.tw.to(this.pos, target, 1.1, ease.inOutCubic);
   }
+
+  /** 当前图层底边（角色组坐标；含入场/离场的上下位移，相对身高等缩放以底边为锚、不影响底边） */
+  bottomY() { return this.pos.y - this.pos.H / 2 + this.anim.oy; }
 
   enter(style = 'fade') {
     const a = this.anim;
@@ -601,12 +627,12 @@ class Actor {
     this.mesh.position.set(p.x + a.ox, p.y + a.oy - (1 - s) * p.H * 0.5, 0);
     this.mesh.scale.set(p.W * s, p.H * s, 1);
     this.halo.position.copy(this.mesh.position); this.halo.scale.copy(this.mesh.scale);
-    // 底边截断露在画面里（远景、两人同框的中景）：底部渐隐放长、曲线放缓，远景再加空气透视
-    const bottom = p.y + a.oy - (1 - s) * p.H * 0.5 - p.H * s * 0.5;
-    const exposed = clamp((bottom + 0.5) / 0.08, 0, 1);
+    // 底部渐隐只在底边真的露在画面里时启用，按露出程度（舞台每帧按屏幕坐标算好的 exposeK）连续过渡；
+    // 底边在画外时为 0：人物一直实到屏幕下缘（立绘被屏幕自然裁切）。远景再加空气透视
     const far = this.dist === 'far' ? 1 : 0;
-    u.uFadeB.value = 0.16 + 0.14 * exposed;
-    u.uFadeP.value = 1 + 0.7 * exposed;
+    u.uFadeB.value = FADE_LEN;
+    u.uFadeP.value = 1.7;
+    u.uFadeK.value = this.exposeK ?? (this.cover ? 0 : 1);
     u.uHazeAmt.value = 0.13 * far;
     if (env.haze) u.uHazeC.value.fromArray(env.haze);
     u.uHalo.value = HALO * (this.ready ? 1 : 0);
@@ -658,6 +684,8 @@ export class CharacterLayer {
     this.focusMode = 'char';
     this.warned = new Set();
     this.duo = false;          // 两个及以上（非远景）人物同框
+    this.duoMode = 'bottom';   // 两人同框的缩小方式：'bottom'（以底边为锚，默认）| 'eye'（以视平线为准，?duo=eye 对比用）
+    this.duoK = 0.9;           // 'bottom' 方式的缩放系数（0.8–0.9；0.9 时三个同框画面两张脸都不重叠）
     this.frontId = null;       // 两人同框时在前面的人（最近一个说话的人）
   }
   has(id) { const a = this.actors.get(id); return !!(a && !a.leaving); }
