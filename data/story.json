@@ -7505,7 +7505,16 @@
      ],
      "emo": "calm",
      "stage": {
-      "chars": [],
+      "chars": [
+       {
+        "id": "34",
+        "look": "34_a",
+        "expr": "soft",
+        "slot": "C",
+        "dist": "mid",
+        "in": "fade"
+       }
+      ],
       "cam": {
        "move": "tilt_up",
        "amt": 0.15,
@@ -7535,7 +7544,7 @@
           "expr": "soft",
           "slot": "C",
           "dist": "close",
-          "in": "fade"
+          "in": "none"
          }
         ],
         "cam": {
@@ -20616,7 +20625,11 @@
        "sub": 2,
        "stage": {
         "sfx": [
-         "window_shut"
+         {
+          "id": "window_shut",
+          "gain": 1.3,
+          "count": 1
+         }
         ]
        }
       },

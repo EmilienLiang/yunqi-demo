@@ -1,15 +1,15 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611300505-c5468d';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611300505-c5468d';
-import { Assets } from './assets.js?v=202611300505-c5468d';
-import { Stage } from './render/stage.js?v=202611300505-c5468d';
-import { AudioEngine } from './audio/engine.js?v=202611300505-c5468d';
-import { UI } from './ui/ui.js?v=202611300505-c5468d';
-import { Input } from './ui/input.js?v=202611300505-c5468d';
-import { GameState } from './game/state.js?v=202611300505-c5468d';
-import { Director } from './game/director.js?v=202611300505-c5468d';
-import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611300505-c5468d';
+import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611300549-abab0f';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611300549-abab0f';
+import { Assets } from './assets.js?v=202611300549-abab0f';
+import { Stage } from './render/stage.js?v=202611300549-abab0f';
+import { AudioEngine } from './audio/engine.js?v=202611300549-abab0f';
+import { UI } from './ui/ui.js?v=202611300549-abab0f';
+import { Input } from './ui/input.js?v=202611300549-abab0f';
+import { GameState } from './game/state.js?v=202611300549-abab0f';
+import { Director } from './game/director.js?v=202611300549-abab0f';
+import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611300549-abab0f';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准

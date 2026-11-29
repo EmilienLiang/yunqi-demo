@@ -11,8 +11,8 @@
 //   stage.eyes              close / open / blink；首个 beat 以闭眼黑场开始直到第一个 eyes:"open"
 //   clip.with               高潮镜头压在某句配音下播；视频结束后该句（及期间的 cues）的 stage 才生效
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611300505-c5468d';
-import { track } from './telemetry.js?v=202611300505-c5468d';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611300549-abab0f';
+import { track } from './telemetry.js?v=202611300549-abab0f';
 
 const LOG = '[云绮传]';
 const countW = s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));

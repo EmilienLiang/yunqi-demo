@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611300505-c5468d';
-import { paperTexture, inkTexture } from './textures.js?v=202611300505-c5468d';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611300549-abab0f';
+import { paperTexture, inkTexture } from './textures.js?v=202611300549-abab0f';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -29,69 +29,90 @@ const SOFT_AFTER = '的了着地得过吧呢吗';
 const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正';
 const NUM = '一二三四五六七八九十百千万两几半';
 const SUFFIX = '子们儿么';
+const COMPL = '出过来去进起到';
 const HAN = /[\u4e00-\u9fff]/;
-const TITLES = ['长公主', '大小姐', '老夫人', '小姐', '嬷嬷', '世子', '太子', '将军', '姑娘', '公子', '夫人', '侯府', '伯府', '千金', '殿下', '父亲', '母亲', '姐姐', '妹妹', '公主', '贵妃', '掌柜', '丫鬟', '丫头', '原身', '原主'];
+const TITLES = ['长公主', '大小姐', '老夫人', '小姐', '嬷嬷', '刘嬷嬷', '世子', '太子', '将军', '姑娘', '公子', '夫人', '侯府', '伯府', '千金', '殿下', '父亲', '母亲', '姐姐', '妹妹', '公主', '贵妃', '掌柜', '丫鬟', '丫头', '原身', '原主'];
+// 常用双字词（虚词、趋向补语等）：拆开比在别处断更难读，罚分低于人名
+const COMMON = ['方才', '刚才', '已经', '忽然', '突然', '只是', '不过', '可是', '但是', '因为', '所以', '如果', '虽然', '仿佛', '似乎', '怎么', '什么', '这么', '那么', '多少', '自己', '一直', '一起',
+  '旁人', '别人', '众人', '过去', '过来', '出来', '出去', '起来', '回来', '回去', '下来', '下去', '上来', '进来', '进去', '底细', '东西', '地方', '时候', '衣裳', '银子', '酒楼', '门房', '那笔', '这笔'];
 let SUB_WORDS = TITLES;
 /** 设置不拆开的词（人名）：每个名字连同其中任意两字以上的连续片段（「云汐玥」→「汐玥」「云汐」） */
 export function setSubWords(names) {
   const w = new Set(TITLES);
-  for (const n of names || []) {
-    const s = String(n || '').replace(/（.*?）|\(.*?\)/g, '');
-    for (let i = 0; i < s.length; i++) for (let j = i + 2; j <= s.length; j++) w.add(s.slice(i, j));
+  for (const raw of names || []) {
+    for (const s of String(raw || '').replace(/（.*?）|\(.*?\)/g, '').split(/[／\/、,，\s]+/)) {
+      for (let i = 0; i < s.length; i++) for (let j = i + 2; j <= s.length; j++) w.add(s.slice(i, j));
+    }
   }
   SUB_WORDS = [...w].filter(x => x.length >= 2 && [...x].every(c => HAN.test(c)));
 }
-function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i] 之间断会拆开一个受保护的词
+function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i] 之间断要加的罚分（拆人名/称谓 40，拆常用词 25）
   const g = new Uint8Array(t.length + 1);
-  for (const w of SUB_WORDS) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) for (let i = p + 1; i < p + w.length; i++) g[i] = 1;
+  const mark = (list, v) => { for (const w of list) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) for (let i = p + 1; i < p + w.length; i++) g[i] = Math.max(g[i], v); };
+  mark(COMMON, 25); mark(SUB_WORDS, 40);
   return g;
 }
 function breakCost(t, i, guard) {
   const a = t[i - 1], b = t[i];
   let c = afterPunct(t, i) ? 0 : (SOFT_AFTER.includes(a) || SOFT_BEFORE.includes(b)) ? 10 : 20;   // 标点离中间不远时，宁可两行稍不齐也在标点后断
-  if (guard[i]) c += 40;
+  c += guard[i];
   if (HAN.test(b) && !PUNCT.includes(b)) {
     if (NUM.includes(a)) c += 15;
     if (SUFFIX.includes(b)) c += 15;
     if (a === b || (a === '了' && t[i - 2] === b)) c += 15;
+    if (HAN.test(a) && !PUNCT.includes(a) && COMPL.includes(b)) c += 8;   // 动词和趋向补语之间（「喊｜出」「穿｜过去」）
   }
   if (i + 1 < t.length && PUNCT.includes(t[i + 1])) c += 12;   // 下一行开头只有一个字就碰到标点（「他，」）
   if (i >= 2 && PUNCT.includes(t[i - 2]) && !PUNCT.includes(a)) c += 12;   // 上一行末尾标点后只挂一个字
   return c;
 }
-/** 把一段字幕折成若干行（返回行数组）；maxChars = 一行最多能放下的字数 */
+/** 在 t 里选 n-1 个断点折成 n 行（动态规划求总代价最小）；punctOnly 时只允许断在标点后。排不下返回 null */
+function layoutLines(t, n, maxChars, minLen, guard, punctOnly) {
+  const L = t.length, target = L / n, INF = 1e9;
+  // dp[k][i]：前 i 个字折成 k 行的最小代价；代价 = 各行长度偏离均分的平方 + 断点罚分
+  const dp = Array.from({ length: n + 1 }, () => new Float64Array(L + 1).fill(INF));
+  const from = Array.from({ length: n + 1 }, () => new Int32Array(L + 1).fill(-1));
+  dp[0][0] = 0;
+  for (let k = 1; k <= n; k++) {
+    for (let i = 1; i <= L; i++) {
+      if (k < n && (i >= L || !canBreak(t, i) || (punctOnly && !afterPunct(t, i)))) continue;
+      if (k === n && i !== L) continue;
+      for (let j = Math.max(0, i - maxChars); j <= i - minLen; j++) {
+        if (dp[k - 1][j] >= INF) continue;
+        const len = i - j;
+        const c = dp[k - 1][j] + (len - target) * (len - target) + (k < n ? breakCost(t, i, guard) : 0);
+        if (c < dp[k][i]) { dp[k][i] = c; from[k][i] = j; }
+      }
+    }
+  }
+  if (dp[n][L] >= INF) return null;
+  const cut = [];
+  for (let k = n, i = L; k > 0; k--) { cut.push(i); i = from[k][i]; }
+  cut.reverse();
+  const lines = []; let s = 0;
+  for (const e of cut) { lines.push(t.slice(s, e)); s = e; }
+  return lines;
+}
+/** 把一段字幕折成若干行（返回行数组）；maxChars = 一行最多能放下的字数。
+ *  先按最少行数求最优；若其中有断点不在标点后，而存在不超过三行、每行不少于 minLen 字、断点全在标点后的排法，
+ *  就改用这种（行数尽量少，同行数里最均衡）——宁可多排一行，也不从词中间断开。 */
 export function breakSub(t, maxChars, minLen = 4) {
   const L = t.length;
   if (L <= maxChars || maxChars < minLen) return [t];
   const guard = wordGuard(t);
-  for (let n = Math.ceil(L / maxChars); n <= 6; n++) {
-    const target = L / n, INF = 1e9;
-    // dp[k][i]：前 i 个字折成 k 行的最小代价；代价 = 各行长度偏离均分的平方 + 不在标点后断的罚分
-    const dp = Array.from({ length: n + 1 }, () => new Float64Array(L + 1).fill(INF));
-    const from = Array.from({ length: n + 1 }, () => new Int32Array(L + 1).fill(-1));
-    dp[0][0] = 0;
-    for (let k = 1; k <= n; k++) {
-      for (let i = 1; i <= L; i++) {
-        if (k < n && (i >= L || !canBreak(t, i))) continue;
-        if (k === n && i !== L) continue;
-        for (let j = Math.max(0, i - maxChars); j <= i - minLen; j++) {
-          if (dp[k - 1][j] >= INF) continue;
-          const len = i - j;
-          const c = dp[k - 1][j] + (len - target) * (len - target) + (k < n ? breakCost(t, i, guard) : 0);
-          if (c < dp[k][i]) { dp[k][i] = c; from[k][i] = j; }
-        }
-      }
-    }
-    if (dp[n][L] < INF) {
-      const cut = [];
-      for (let k = n, i = L; k > 0; k--) { cut.push(i); i = from[k][i]; }
-      cut.reverse();
-      const lines = []; let s = 0;
-      for (const e of cut) { lines.push(t.slice(s, e)); s = e; }
-      return lines;
+  const n0 = Math.ceil(L / maxChars);
+  let best = null;
+  for (let n = n0; n <= 6 && !best; n++) best = layoutLines(t, n, maxChars, minLen, guard, false);
+  if (!best) return [t];
+  let pos = 0;
+  const allPunct = best.slice(0, -1).every(ln => { pos += ln.length; return afterPunct(t, pos); });
+  if (!allPunct) {
+    for (let n = n0; n <= Math.max(3, best.length) && n <= 3; n++) {
+      const alt = layoutLines(t, n, maxChars, minLen, guard, true);
+      if (alt) return alt;
     }
   }
-  return [t];
+  return best;
 }
 
 export class UI {
@@ -545,7 +566,7 @@ export class UI {
       ${logo ? `<img class="logo" src="${esc(logo)}" alt="云绮传">` : '<div class="logo text">云绮传</div>'}
       <span class="seal-mark">绮</span>
       <div class="hook">${cols.map((l, i) => `<p style="transition-delay:${(0.5 + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
-      <div class="enter">${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">${save ? '点按继续' : '点按进入'}</div></div>
+      <div class="enter"><i class="ink"></i>${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">${save ? '点按继续' : '点按进入'}</div></div>
       ${save ? '<button class="restart" data-a="new">从头开始</button>' : ''}
       ${credit ? `<div class="credit">${esc(credit)}</div>` : ''}`;
     const img = $('img.logo', T);
