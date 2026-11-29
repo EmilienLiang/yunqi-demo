@@ -11,8 +11,8 @@
 //   stage.eyes              close / open / blink；首个 beat 以闭眼黑场开始直到第一个 eyes:"open"
 //   clip.with               高潮镜头压在某句配音下播；视频结束后该句（及期间的 cues）的 stage 才生效
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611292353-1d3d88';
-import { track } from './telemetry.js?v=202611292353-1d3d88';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611300505-c5468d';
+import { track } from './telemetry.js?v=202611300505-c5468d';
 
 const LOG = '[云绮传]';
 const countW = s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));
@@ -647,7 +647,7 @@ export class Director {
     st.chars.clear(true); st.hand.set(null); st.hand.dk.v = 0; st.mirror.set(null);
     const fb = rule.fallback || {};
     const title = end ? end.title : (fb.title || S.meta.title || '云绮传');
-    const card = ui.endCard({ title, kicker: (end && end.kicker) || S.meta.endingKicker || '寿宴前夜', tokens: this.state.run.tokens, seen: this.state.meta.endings, total: S.endings.length || 4 });
+    const card = ui.endCard({ title, kicker: (end && end.kicker) || S.meta.endingKicker || '寿宴前夜 · 待续', tokens: this.state.run.tokens, seen: this.state.meta.endings, total: S.endings.length || 4 });
     this.setPhase('endcard', { ending: end ? idx : null });
     await this.wait(1.4);
     if (end) {

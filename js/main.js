@@ -1,18 +1,19 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611292353-1d3d88';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611292353-1d3d88';
-import { Assets } from './assets.js?v=202611292353-1d3d88';
-import { Stage } from './render/stage.js?v=202611292353-1d3d88';
-import { AudioEngine } from './audio/engine.js?v=202611292353-1d3d88';
-import { UI } from './ui/ui.js?v=202611292353-1d3d88';
-import { Input } from './ui/input.js?v=202611292353-1d3d88';
-import { GameState } from './game/state.js?v=202611292353-1d3d88';
-import { Director } from './game/director.js?v=202611292353-1d3d88';
-import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611292353-1d3d88';
+import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611300505-c5468d';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611300505-c5468d';
+import { Assets } from './assets.js?v=202611300505-c5468d';
+import { Stage } from './render/stage.js?v=202611300505-c5468d';
+import { AudioEngine } from './audio/engine.js?v=202611300505-c5468d';
+import { UI } from './ui/ui.js?v=202611300505-c5468d';
+import { Input } from './ui/input.js?v=202611300505-c5468d';
+import { GameState } from './game/state.js?v=202611300505-c5468d';
+import { Director } from './game/director.js?v=202611300505-c5468d';
+import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611300505-c5468d';
 
 const LOG = '[云绮传]';
-const DEFAULT_HOOK = '她们给我送了三天燕窝，只等着看我毁了脸。我让她们天天收到空碗。';
+// 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
+const DEFAULT_HOOK = '东院送了三天带毒的燕窝，想毁我的脸。我叫穗禾全倒了，照常把空碗送回去。她们真以为我喝下去了。这会儿，送饭的人正贴着门缝，偷瞧我的脸呢。';
 
 async function boot() {
   const params = parseParams();

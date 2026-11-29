@@ -10,8 +10,8 @@
 // 站位：manifest 的 scale 是相对身高（1 = 最高的男主），以图层底边中点为锚缩放；两人同框时整体退后（×0.8，以视平线为准）、
 //       左右拉开，说话的人到前面（略大、清晰），另一个略退后带一点虚化；底边截断露在画面里时（远景、两人同框）底部柔和渐隐 + 空气透视。
 // 轮廓外一圈极淡的柔和投影（黑 7%），让浅色衣服从亮背景里分出来；身后背景的局部压暗在背景调色里做（见 spots()）。
-import { clamp, ease, hexToRGB } from '../util.js?v=202611292353-1d3d88';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611292353-1d3d88';
+import { clamp, ease, hexToRGB } from '../util.js?v=202611300505-c5468d';
+import { makeVideo, destroyVideo } from '../assets.js?v=202611300505-c5468d';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -203,11 +203,15 @@ const BOTTOM_MARGIN = 0.03;
 const DROP_MAX = 0.035;   // 为了让底边出画，脸最多下移这么多；还不够就以眼睛为锚放大
 const FADE_LEN = 0.30;    // 底边露在画面里时的渐隐长度（图层高度比例），按露出程度连续启用
 // 远景全身立绘（manifest sprites[].full）：两种定尺寸方式（URL ?far= 切换，供对比）
-//   ground（默认）：眼睛在视平线（与原来的远景半身同一高度）、脚踩在底图的 ground 线上，按这两点定全身高度（相对身高以脚为锚）。
-//          这是平视镜头下“站在那块地上的人”应有的大小；全片 10 处远景，按“头部与原远景一致”算出来的脚全都比地面线低 0.16–0.46 屏高
-//          （8 处直接出了画面下缘），超出任何“小范围贴地”的上限，所以默认用这一种
-//   head：头部大小与眼睛位置和原来的远景半身一致（scaleVsHalf、eye 对齐），脚落到哪里算哪里，再向地面线贴靠，最多 FOOT_SNAP_MAX
-const FOOT_SNAP_MAX = 0.03;   // 贴地修正上限（屏高比例，约 25 px）：脚底向 ground 线靠拢最多这么多，超出的列入 QA 报告
+//   head（默认，用户定稿）：头部大小与眼睛位置和原来的远景半身一致（scaleVsHalf、eye 对齐）。脚按透视落在更靠近镜头的地面上，
+//          多数在屏幕下缘之外——等同中景的“被屏幕下缘自然裁切”：实到下缘、不渐隐、不画接地阴影；脚在画内的才画接地阴影。
+//          不往 ground 线贴靠。脚卡在屏幕下缘附近时一律往下挪到整只出画（见 SHOE_*），不往上露出；head 方式不画接地阴影。
+//          这一步按当前帧的镜头做（stage.js guardFeet）：推近、环顾会让脚上下移动，静止站位算好的不够
+//   ground：眼睛在视平线（与原来的远景半身同一高度）、脚踩在底图的 ground 线上，按这两点定全身高度（相对身高以脚为锚）
+export const SHOE_H = 0.035;         // 鞋高（全身图高度的比例，按 8 张全身图目测：脚踝到鞋底约 3–4%）
+export const SHOE_MARGIN = 0.012;    // 离下缘的余量（屏高比例，约 10 px；盖住手持呼吸与轻推的上下浮动）
+export const SHOE_SHIFT_MAX = 0.07;  // 脚卡在下缘附近时最多往下挪这么多（屏高比例，约 59 px）：盖住静止时最多的一处（S11.01 约 34 px）
+                                     // 再留出手持、轻推、数据里小幅俯仰带来的上下浮动；比这更高（玩家用力往下看）就让脚整只露出
 const FULL_HAZE = 0.06;       // 全身远景的空气透视（很轻，只是略融入环境）
 const PLATE_H = 1.07;
 const R = (a, b) => a + Math.random() * (b - a);
@@ -397,7 +401,7 @@ class Actor {
 
   /**
    * 远景全身立绘的站位。先按原来远景半身的规则算出眼睛位置与半身显示高度（含相对身高，以半身底边为锚），
-   *   head：全身高度 = 半身高度 × scaleVsHalf（头部大小一致），眼睛对齐；脚底再向 ground 线贴靠，最多 FOOT_SNAP_MAX
+   *   head（默认）：全身高度 = 半身高度 × scaleVsHalf（头部大小一致），眼睛对齐；不贴地面线，只避开“半只鞋卡在下缘”
    *   ground：身高 1 的人眼睛在原位置、脚踩 ground 线，据此定全身高度；相对身高以脚为锚缩小
    * 结果记在 this.footFit（脚底与 ground 线的偏差、贴靠量），QA 脚本据此列出超限的情况。
    */
@@ -423,17 +427,14 @@ class Actor {
       const halfH = d.H * s;
       eyeY = bottom + (1 - halfEye[1]) * halfH;
       H = halfH * (f.scaleVsHalf || 1.5);
-      if (groundY != null) {
-        const footY = eyeY - (footRow - fe[1]) * H;
-        dev = footY - groundY;                                 // 正 = 悬空在地面线以上，负 = 低于地面线（陷进地面）
-        snap = clamp(-dev, -FOOT_SNAP_MAX, FOOT_SNAP_MAX);
-        eyeY += snap;
-      }
+      const footY = eyeY - (footRow - fe[1]) * H;
+      if (groundY != null) dev = footY - groundY;              // 只记录（正 = 高于地面线，负 = 低于，即站得更靠近镜头），不贴靠
     }
     const W = H * ar;
     const x = ex - (fe[0] - 0.5) * W;
     const y = eyeY - (0.5 - fe[1]) * H;
-    this.footFit = { mode: L.farMode, dev, snap, footY: y + (0.5 - footRow) * H, groundY, H };
+    const footY = y + (0.5 - footRow) * H;
+    this.footFit = { mode: L.farMode, dev, snap, footY, groundY, H };
     this.cover = false;
     this.fit = { drop: 0, grow: 1 };
     this.slot = slot; this.dist = 'far';
@@ -715,10 +716,12 @@ class Actor {
     u.uFadeK.value = this.full ? 0 : (this.exposeK ?? (this.cover ? 0 : 1));   // 全身图没有截断线，不渐隐
     u.uHazeAmt.value = (this.full ? FULL_HAZE : 0.13) * far;
     // 全身远景：脚下一块很软的接地阴影
-    if (this.full && this.footFit) {
+    // 全身远景：避开“半只鞋卡在下缘”的上下挪动（舞台按当前镜头算好的 shoeNudge，角色组坐标）
+    if (this.full && this.shoeNudge) { this.mesh.position.y += this.shoeNudge; this.halo.position.y = this.mesh.position.y; }
+    if (this.full && this.footFit && this.feetOnScreen && this.footFit.mode === 'ground') {     // 接地阴影只在 ground 方式（脚踩地面线）画
       const fw = p.W * s * 0.62;
       this.foot.visible = a.alpha > 0.01;
-      this.foot.position.set(p.x + a.ox + (((this.full.eye || [0.5])[0]) - 0.5) * p.W * s * 0.3, this.footFit.footY + a.oy + 0.004, 0);
+      this.foot.position.set(p.x + a.ox + (((this.full.eye || [0.5])[0]) - 0.5) * p.W * s * 0.3, this.footFit.footY + a.oy + (this.shoeNudge || 0) + 0.004, 0);
       this.foot.scale.set(fw, fw * 0.16, 1);
       this.footMat.uniforms.uA.value = 0.3 * a.alpha;
     } else this.foot.visible = false;
@@ -774,7 +777,7 @@ export class CharacterLayer {
     this.duo = false;          // 两个及以上（非远景）人物同框
     this.duoMode = 'bottom';   // 两人同框的缩小方式：'bottom'（以底边为锚，默认）| 'eye'（以视平线为准，?duo=eye 对比用）
     this.duoK = 0.9;           // 'bottom' 方式的缩放系数（0.8–0.9；0.9 时三个同框画面两张脸都不重叠）
-    this.farMode = 'ground';   // 远景全身立绘的定尺寸方式：'ground'（眼睛在视平线、脚踩地面线，默认）| 'head'（头部大小与原远景一致，?far=head）
+    this.farMode = 'head';     // 远景全身立绘的定尺寸方式：'head'（头部大小与原远景一致，默认）| 'ground'（脚踩地面线，?far=ground）
     this.ground = null;        // 当前底图的地面线（manifest plates[].ground，自上而下 0..1）
     this.frontId = null;       // 两人同框时在前面的人（最近一个说话的人）
   }

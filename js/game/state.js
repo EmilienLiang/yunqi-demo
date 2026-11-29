@@ -21,7 +21,31 @@ export class GameState {
       settings: { auto: true, music: 0.75, voice: 1, sfx: 0.85 },
     }, load(META_KEY) || {});
     this.meta.settings = Object.assign({ auto: true, music: 0.75, voice: 1, sfx: 0.85 }, this.meta.settings || {});
+    this.migrateMeta();
     this.canSave = true;
+  }
+
+  /** 剧情数据里改了名的信物：story.flagAliases（旧名 → 新名）。换成新名并去重；不认识的名字原样留着（显示与计数只认现行信物名） */
+  renameFlags(list) {
+    const al = (this.story.raw && this.story.raw.flagAliases) || {};
+    const out = [];
+    for (const t of Array.isArray(list) ? list : []) {
+      const n = al[t] || t;
+      if (!out.includes(n)) out.push(n);
+    }
+    return out;
+  }
+
+  /** 老存档兼容（跨局记录）：已见信物、各场快照里的信物换成新名 */
+  migrateMeta() {
+    const m = this.meta;
+    m.tokensSeen = this.renameFlags(m.tokensSeen);
+    if (m.snapshots && typeof m.snapshots === 'object') {
+      for (const k of Object.keys(m.snapshots)) {
+        const sn = m.snapshots[k];
+        if (sn && Array.isArray(sn.tokens)) sn.tokens = this.renameFlags(sn.tokens).filter(t => this.story.flags.includes(t));
+      }
+    }
   }
 
   sanitizeRun(r) {
@@ -31,7 +55,12 @@ export class GameState {
       const c = this.story.choices.get(id);
       if (c && Number.isInteger(i) && c.opts[i]) out.selected[id] = i;
     }
-    out.tokens = Array.isArray(r.tokens) ? r.tokens.filter(t => this.story.flags.includes(t)) : [];
+    // 老存档兼容：剧情数据里改了名的信物按 story.flagAliases 换成新名；仍不认识的名字丢掉；再按已做的选择补上当前数据里的信物名（不报错、不卡住）
+    out.tokens = this.renameFlags(r.tokens).filter(t => this.story.flags.includes(t));
+    for (const [id, i] of Object.entries(out.selected)) {
+      const c = this.story.choices.get(id), f = c && c.opts[i] && c.opts[i].flag;
+      if (f && !out.tokens.includes(f)) out.tokens.push(f);
+    }
     out.seen = r.seen && typeof r.seen === 'object' ? r.seen : {};
     out.scenes = Array.isArray(r.scenes) ? r.scenes : [];
     out.finished = !!r.finished;

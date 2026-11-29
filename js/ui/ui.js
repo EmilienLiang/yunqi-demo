@@ -1,14 +1,104 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611292353-1d3d88';
-import { paperTexture, inkTexture } from './textures.js?v=202611292353-1d3d88';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611300505-c5468d';
+import { paperTexture, inkTexture } from './textures.js?v=202611300505-c5468d';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
+
+// ---------------------------------------------------------------- 字幕断行
+// 不靠浏览器的 text-wrap：需要折行时由程序选断点。优先在靠近均分位置的标点之后断；每行不少于 4 个字、不超过一行能放下的字数；
+// 不把标点放到行首、不把左引号/左书名号留在行尾、不拆开数字与英文词、不拆开「……」「——」。三行及以上同样按均分求最优。
+const NO_START = '，。、；：？！…—”’」』）》〉】,.;:?!)';
+const NO_END = '“‘「『（《〈【(';
+const PUNCT = '，、；：。？！…—';
+const CLOSE_Q = '”’」』）》';
+function canBreak(t, i) {                      // 在 t[i-1] 与 t[i] 之间断
+  const a = t[i - 1], b = t[i];
+  if (NO_START.includes(b) || NO_END.includes(a)) return false;
+  if (/[0-9A-Za-z]/.test(a) && /[0-9A-Za-z]/.test(b)) return false;
+  return true;
+}
+function afterPunct(t, i) {                    // 断点前面是标点（或「标点 + 右引号」）
+  const a = t[i - 1];
+  return PUNCT.includes(a) || (CLOSE_Q.includes(a) && i >= 2 && PUNCT.includes(t[i - 2]));
+}
+// 没有合适的标点时，尽量断在虚词边上（「的了着」之后、「在把被和……」之前），少把一个词拆成两半。
+// 不用分词词典：只按几条稳妥的规则加罚分——人名与常见称谓不拆（人名取自 story.characters），
+// 数字后不断（「五｜十两」「那｜两块」）、「子们儿么」前不断（「箱｜子」）、叠字与「拍了拍」不断，行首/行尾不留「一个字 + 标点」。
+const SOFT_AFTER = '的了着地得过吧呢吗';
+const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正';
+const NUM = '一二三四五六七八九十百千万两几半';
+const SUFFIX = '子们儿么';
+const HAN = /[\u4e00-\u9fff]/;
+const TITLES = ['长公主', '大小姐', '老夫人', '小姐', '嬷嬷', '世子', '太子', '将军', '姑娘', '公子', '夫人', '侯府', '伯府', '千金', '殿下', '父亲', '母亲', '姐姐', '妹妹', '公主', '贵妃', '掌柜', '丫鬟', '丫头', '原身', '原主'];
+let SUB_WORDS = TITLES;
+/** 设置不拆开的词（人名）：每个名字连同其中任意两字以上的连续片段（「云汐玥」→「汐玥」「云汐」） */
+export function setSubWords(names) {
+  const w = new Set(TITLES);
+  for (const n of names || []) {
+    const s = String(n || '').replace(/（.*?）|\(.*?\)/g, '');
+    for (let i = 0; i < s.length; i++) for (let j = i + 2; j <= s.length; j++) w.add(s.slice(i, j));
+  }
+  SUB_WORDS = [...w].filter(x => x.length >= 2 && [...x].every(c => HAN.test(c)));
+}
+function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i] 之间断会拆开一个受保护的词
+  const g = new Uint8Array(t.length + 1);
+  for (const w of SUB_WORDS) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) for (let i = p + 1; i < p + w.length; i++) g[i] = 1;
+  return g;
+}
+function breakCost(t, i, guard) {
+  const a = t[i - 1], b = t[i];
+  let c = afterPunct(t, i) ? 0 : (SOFT_AFTER.includes(a) || SOFT_BEFORE.includes(b)) ? 10 : 20;   // 标点离中间不远时，宁可两行稍不齐也在标点后断
+  if (guard[i]) c += 40;
+  if (HAN.test(b) && !PUNCT.includes(b)) {
+    if (NUM.includes(a)) c += 15;
+    if (SUFFIX.includes(b)) c += 15;
+    if (a === b || (a === '了' && t[i - 2] === b)) c += 15;
+  }
+  if (i + 1 < t.length && PUNCT.includes(t[i + 1])) c += 12;   // 下一行开头只有一个字就碰到标点（「他，」）
+  if (i >= 2 && PUNCT.includes(t[i - 2]) && !PUNCT.includes(a)) c += 12;   // 上一行末尾标点后只挂一个字
+  return c;
+}
+/** 把一段字幕折成若干行（返回行数组）；maxChars = 一行最多能放下的字数 */
+export function breakSub(t, maxChars, minLen = 4) {
+  const L = t.length;
+  if (L <= maxChars || maxChars < minLen) return [t];
+  const guard = wordGuard(t);
+  for (let n = Math.ceil(L / maxChars); n <= 6; n++) {
+    const target = L / n, INF = 1e9;
+    // dp[k][i]：前 i 个字折成 k 行的最小代价；代价 = 各行长度偏离均分的平方 + 不在标点后断的罚分
+    const dp = Array.from({ length: n + 1 }, () => new Float64Array(L + 1).fill(INF));
+    const from = Array.from({ length: n + 1 }, () => new Int32Array(L + 1).fill(-1));
+    dp[0][0] = 0;
+    for (let k = 1; k <= n; k++) {
+      for (let i = 1; i <= L; i++) {
+        if (k < n && (i >= L || !canBreak(t, i))) continue;
+        if (k === n && i !== L) continue;
+        for (let j = Math.max(0, i - maxChars); j <= i - minLen; j++) {
+          if (dp[k - 1][j] >= INF) continue;
+          const len = i - j;
+          const c = dp[k - 1][j] + (len - target) * (len - target) + (k < n ? breakCost(t, i, guard) : 0);
+          if (c < dp[k][i]) { dp[k][i] = c; from[k][i] = j; }
+        }
+      }
+    }
+    if (dp[n][L] < INF) {
+      const cut = [];
+      for (let k = n, i = L; k > 0; k--) { cut.push(i); i = from[k][i]; }
+      cut.reverse();
+      const lines = []; let s = 0;
+      for (const e of cut) { lines.push(t.slice(s, e)); s = e; }
+      return lines;
+    }
+  }
+  return [t];
+}
 
 export class UI {
   constructor(stageEl, ctx) {
     this.stageEl = stageEl;
     this.ctx = ctx;               // { story, state, audio, emit }
+    if (ctx && ctx.story) setSubWords(Object.values(ctx.story.characters || {}).map(c => c && c.name));
     this.root = $('#ui', stageEl);
     this.fns = {};
     this.build();
@@ -29,7 +119,7 @@ export class UI {
         <div class="sub-tag"></div><div class="sub-text"></div><i class="sub-next"></i></div>
       <div id="prompt"><div class="glyph"></div><div class="verb"></div><div class="hint"></div></div>
       <div id="choices"></div>
-      <div id="token-toast"><span class="k">信</span><i class="line"></i><span class="f"></span></div>
+      <div id="token-toast"><span class="k">信物</span><i class="line"></i><span class="f"></span></div>
       <div id="flash"></div>
       <button id="seal-btn" data-ui aria-label="菜单">绮</button>
       <div id="menu" data-ui></div>
@@ -96,20 +186,50 @@ export class UI {
     } else if (kind === 'self') {
       tag.innerHTML = `<span class="name">我</span>`;
       tag.classList.add('self', 'on');
+    } else if (kind === 'thought') {
+      // 心声：与角色名同一套样式（小号金字、两侧细线），和旁白区分开（两者都是云绮的声音）
+      tag.innerHTML = `<i class="rule"></i><span class="name">我的心声</span><i class="rule r"></i>`;
+      tag.classList.add('on');
     } else {
       tag.classList.remove('on');
     }
     this.el.shade.classList.add('on');
     this.nextHint(false);
   }
+  /**
+   * 画面字幕的显示文字：逐段出现的字幕去掉行尾句号（只在显示层；数据、分段、cue、配音、回看都不受影响）。
+   * 「…。」→「…」；「…。”」「…。’」（及「。」」「。』」）→ 去掉句号、保留引号。行尾的？！……——、句中标点、行尾冒号都保留。
+   */
+  static subDisplay(text) {
+    return String(text).replace(/。(?=[”’」』]*\s*$)/, '');
+  }
+  /** 当前字幕框一行能放下的字数（按字幕的字号、字距实测，随画幅与字幕类别缓存） */
+  subMaxChars() {
+    const host = this.el.subs, w = host.clientWidth;
+    const key = host.className + ':' + w;
+    if (this.subMaxKey !== key) {
+      const probe = el('span', 'seg');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;animation:none';
+      probe.textContent = '国'.repeat(20);
+      this.el.text.appendChild(probe);
+      const adv = probe.getBoundingClientRect().width / 20 || 18;
+      probe.remove();
+      this.subMax = Math.max(6, Math.floor((w * 0.98) / adv));
+      this.subMaxKey = key;
+    }
+    return this.subMax;
+  }
   sub(text) {
+    text = UI.subDisplay(text);
     const t = this.el.text;
     for (const old of t.querySelectorAll('.seg:not(.out)')) {
       old.classList.add('out');
       setTimeout(() => old.remove(), 180);
     }
     const seg = el('span', 'seg');
-    seg.textContent = text;
+    const lines = breakSub(text, this.subMaxChars());
+    if (lines.length > 1) { for (const ln of lines) seg.appendChild(el('span', 'ln', esc(ln))); seg.classList.add('ml'); }
+    else seg.textContent = text;
     t.appendChild(seg);
   }
   clearSubs() {
@@ -214,10 +334,19 @@ export class UI {
     for (const g of this.glintItems) {
       const [x, y] = project(g.at[0], g.at[1]);
       g.b.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      // 标签别出画：靠边时改为向内对齐
+      // 标签别出画：按标签实际宽度判断，居中放不下时改为向内对齐
       const w = this.stageEl.clientWidth || 390;
-      const side = x < w * 0.22 ? 'l' : x > w * 0.78 ? 'r' : 'c';
+      if (!g.lw) { const l = g.b.querySelector('.lbl'); g.lw = (l && l.offsetWidth) || 0; }   // 还没显示出来时量到 0，下一帧再量
+      const half = g.lw / 2 + 8;
+      const side = x - half < 0 ? 'l' : x + half > w ? 'r' : 'c';
       if (g.side !== side) { g.side = side; g.b.dataset.side = side; }
+      // 微光本身贴着/出了画面边缘时，标签仍夹在画面内（离边 8px）
+      const u = w / 390, lbl = g.b.querySelector('.lbl');
+      if (lbl) {
+        if (side === 'l') lbl.style.left = Math.max(14 * u, 8 - (x - 26 * u)) + 'px';
+        else if (side === 'r') lbl.style.right = Math.max(14 * u, 8 - (w - x - 26 * u)) + 'px';
+        else { lbl.style.left = ''; lbl.style.right = ''; }
+      }
     }
   }
   clearGlints() {
@@ -239,7 +368,7 @@ export class UI {
         <button data-a="log"><span>回看</span><span class="st">›</span></button>
         <button data-a="vol"><span>音量</span><span class="st">›</span></button>
         <button data-a="tokens"><span>信物匣</span><span class="st">${this.ctx.state.run ? this.ctx.state.run.tokens.length : 0}</span></button>
-        <button data-a="chap"><span>章节</span><span class="st">›</span></button>
+        <button data-a="chap"><span>场次</span><span class="st">›</span></button>
         <button data-a="title"><span>回到标题</span><span class="st"></span></button>`;
       this.sfx('ui_open');
     } else this.sfx('ui_close');
@@ -288,16 +417,18 @@ export class UI {
       const now = new Set(state.run ? state.run.tokens : []);
       const seen = new Set(state.meta.tokensSeen);
       const total = Math.max(story.flags.length, 1);
-      const sub = `本局 ${now.size} 件　·　历来 ${seen.size} / ${story.meta.tokenTotal || total}`;
+      // 只数当前数据里有的信物（老存档里改了名的旧信物名不计入，也不显示）
+      const seenN = story.flags.filter(f => seen.has(f)).length, nowN = story.flags.filter(f => now.has(f)).length;
+      const sub = `本局 ${nowN} 件 · 历来 ${seenN}/${story.meta.tokenTotal || total}`;
       head += `<small>${sub}</small>`;
       body = '<div class="tokens">' + story.flags.map(f => {
         if (now.has(f)) return `<div class="tk now"><span>${esc(f)}</span></div>`;
         if (seen.has(f)) return `<div class="tk past"><span>${esc(f)}</span></div>`;
         return `<div class="tk none"><span>未得</span></div>`;
-      }).join('') + '</div><p class="tokens-note">每一次选择都会留下一件信物，它会在后面的戏里回来。换一种选法，匣子里会多出别的东西。</p>';
+      }).join('') + '</div><p class="tokens-note">每一次选择都会留下一件信物，往后的戏里自有回应。换一种选法，匣子里会多出别的东西。</p>';
       this.emit('tokenbox');
     } else if (kind === 'chap') {
-      head = '章节';
+      head = '场次';
       const reached = new Set(state.meta.scenesReached);
       const curScene = state.run && story.beat(state.run.beat) ? story.beat(state.run.beat).scene : null;
       let lastAct = -1;
@@ -343,7 +474,7 @@ export class UI {
     if (t.dataset.n) {
       const n = Number(t.dataset.n);
       const sc = this.ctx.story.scene(n);
-      this.confirm(`从《${sc.title}》重新进入？\n会恢复你第一次走到这里时做过的选择。`, () => { this.closeSheet(); this.emit('chapter', n); });
+      this.confirm(`去往第${cnNum(n)}场《${sc.title}》？`, () => { this.closeSheet(); this.emit('chapter', n); });
     }
   }
   confirm(text, cb) {
@@ -375,13 +506,13 @@ export class UI {
     const E = this.el.end;
     E.className = '';
     E.innerHTML = `
-      <div class="top"><span class="kicker">${esc(kicker || '寿宴前夜')}</span><h1>${esc(title)}</h1><span class="stamp">终</span></div>
+      <div class="top"><span class="kicker">${esc(kicker || '寿宴前夜 · 待续')}</span><h1>${esc(title)}</h1><span class="stamp">待续</span></div>
       <div class="text"></div>
       <div class="foot">
         <div class="lbl">本局信物<b>${(tokens || []).length} 件${(tokens || []).length > 6 ? ' · 左右滑动' : ''}</b></div>
         <div class="mine">${(tokens || []).map(t => `<span>${esc(t)}</span>`).join('') || '<span>无</span>'}</div>
-        <div class="stat">已见结局 ${seen.length} / ${total}　${Array.from({ length: total }, (_, i) => `<i class="${seen.includes(i) ? 'got' : ''}"></i>`).join('')}</div>
-        <div class="btns"><button class="btn-seal" data-a="again">再入一局</button><button class="btn-line" data-a="tokens">信物匣</button></div>
+        <div class="stat">此夜见闻 ${seen.length}/${total}　${Array.from({ length: total }, (_, i) => `<i class="${seen.includes(i) ? 'got' : ''}"></i>`).join('')}</div>
+        <div class="btns"><button class="btn-seal" data-a="again">重读本篇</button><button class="btn-line" data-a="tokens">查看信物</button></div>
       </div>`;
     void E.offsetWidth;
     E.classList.add('on');
@@ -390,9 +521,15 @@ export class UI {
       if (b.dataset.a === 'again') this.emit('again');
       if (b.dataset.a === 'tokens') this.openSheet('tokens');
     };
+    // 正文较长、一屏放不下时逐级收紧（字号、行距、上方留白），仍放不下才滚动
+    const fit = () => {
+      E.classList.remove('dense', 'dense2');
+      if (E.scrollHeight > E.clientHeight + 1) E.classList.add('dense');
+      if (E.scrollHeight > E.clientHeight + 1) E.classList.add('dense2');
+    };
     return {
-      line: text => { const p = el('p'); p.textContent = text; $('.text', E).appendChild(p); },
-      foot: () => E.classList.add('foot-on'),
+      line: text => { const p = el('p'); p.textContent = text; $('.text', E).appendChild(p); fit(); },
+      foot: () => { E.classList.add('foot-on'); fit(); },
     };
   }
   hideEnd() { this.el.end.classList.remove('on', 'foot-on'); setTimeout(() => { if (!this.el.end.classList.contains('on')) this.el.end.innerHTML = ''; }, 800); }
@@ -401,13 +538,14 @@ export class UI {
   /** onGesture 在点按事件的同步调用栈里执行（解锁音频/视频必须如此） */
   title({ logo, hook, save, credit }, onGesture) {
     const T = this.el.title;
-    const lines = (hook || '').match(/[^。]+。?/g) || [];
+    // 封面引文：竖排，一句一列，自右向左逐列展开
+    const cols = (hook || '').match(/[^。！？]+[。！？]?/g) || [];
     T.className = '';
     T.innerHTML = `<div class="veil"></div>
       ${logo ? `<img class="logo" src="${esc(logo)}" alt="云绮传">` : '<div class="logo text">云绮传</div>'}
       <span class="seal-mark">绮</span>
-      <div class="hook">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
-      <div class="enter">${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">点按进入</div></div>
+      <div class="hook">${cols.map((l, i) => `<p style="transition-delay:${(0.5 + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
+      <div class="enter">${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">${save ? '点按继续' : '点按进入'}</div></div>
       ${save ? '<button class="restart" data-a="new">从头开始</button>' : ''}
       ${credit ? `<div class="credit">${esc(credit)}</div>` : ''}`;
     const img = $('img.logo', T);

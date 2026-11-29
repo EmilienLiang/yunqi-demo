@@ -1,15 +1,15 @@
 // 舞台：把各层组装进两个场景（背景 / 前景），按镜头参数做分层视差，交给后期合成。
 //   背景场景：底图 → 环境光效（辉光、窗光尘埃）→ 后层粒子
 //   前景场景：角色（含阴影）→ 前层粒子 → 第一人称的手 → 镜中倒影 → 高潮镜头
-import { clamp, damp, ease } from '../util.js?v=202611292353-1d3d88';
-import { Post } from './post.js?v=202611292353-1d3d88';
-import { CameraRig } from './camera.js?v=202611292353-1d3d88';
-import { PlateLayer } from './plate.js?v=202611292353-1d3d88';
-import { FxSystem } from './particles.js?v=202611292353-1d3d88';
-import { CharacterLayer } from './characters.js?v=202611292353-1d3d88';
-import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292353-1d3d88';
-import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292353-1d3d88';
-import { VideoBudget } from '../assets.js?v=202611292353-1d3d88';
+import { clamp, damp, ease } from '../util.js?v=202611300505-c5468d';
+import { Post } from './post.js?v=202611300505-c5468d';
+import { CameraRig } from './camera.js?v=202611300505-c5468d';
+import { PlateLayer } from './plate.js?v=202611300505-c5468d';
+import { FxSystem } from './particles.js?v=202611300505-c5468d';
+import { CharacterLayer, SHOE_H, SHOE_MARGIN, SHOE_SHIFT_MAX } from './characters.js?v=202611300505-c5468d';
+import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611300505-c5468d';
+import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611300505-c5468d';
+import { VideoBudget } from '../assets.js?v=202611300505-c5468d';
 const T = window.YQThree;
 
 export class Stage {
@@ -220,6 +220,7 @@ export class Stage {
     this.camera.rotation.z = o.roll;
     this.guardFaces(o);
     this.guardBottoms(o);
+    this.guardFeet(o, dt);
 
     // 主光（换算到角色组坐标）用于边缘光方向
     const kl = this.plate.keyLight();
@@ -274,18 +275,21 @@ export class Stage {
    * 两人同框的“脸不出画”保护：镜头推近或环顾时，人物层以焦点为中心放大/平移，可能把同框的另一个人的脸推出画面
    * （例：S12.06 推近后，L 位的穗禾半张脸出了左边缘）。这里按当前帧的镜头算出每张脸（眼睛左右各 FACE_HALF 个图宽，
    * 只算脸本身、不算鬓发发饰）在屏幕上的左右范围；有一张要出画（离边缘不足 2% 画宽），就把人物层整体往回带，
-   * 两张脸都放不下时取两边的折中。随镜头连续变化，不跳变；单人与远景不参与（单人近景另有站位时的保护）。
+   * 两张脸都放不下时取两边的折中。随镜头连续变化，不跳变；两人及以上同场时生效（含“中景 + 远景”），单独的远景全身人物也生效；
+   * 单独的中景/近景不参与（单人近景另有站位时的保护）。
    */
   guardFaces(o) {
     this.faceGuard = 0;
     const L = this.chars;
-    if (!L.duo) return;
+    const vis = [...L.actors.values()].filter(a => !a.leaving && a.ready && a.anim.alpha >= 0.05);
+    // 两人及以上同场（含“中景 + 远景”）；单独一个远景全身人物也要（头部对齐后人物大，环顾、推近时脸容易出画）
+    if (!L.duo && vis.length < 2 && !vis.some(a => a.full)) return;
     const FACE_HALF = 0.085, g = this.gChar, a2 = this.aspect / 2, m = 0.02 * this.aspect;
     const cs = Math.cos(o.roll), sn = Math.sin(o.roll);
     const vx = (x, y) => cs * (g.position.x + g.scale.x * x - o.hx) + sn * (g.position.y + g.scale.y * y - o.hy);
     let lo = -Infinity, hi = Infinity, any = false;
     for (const a of L.actors.values()) {
-      if (a.leaving || a.dist === 'far' || !a.ready || a.anim.alpha < 0.05) continue;
+      if (a.leaving || !a.ready || a.anim.alpha < 0.05) continue;
       const p = a.pos, e = a.eye || [0.5, 0.22];
       const sc = a.anim.scale * (0.95 + 0.07 * a.anim.front);
       const W = p.W * sc, cx = p.x + a.anim.ox + (e[0] - 0.5) * W, cy = p.y + (0.5 - e[1]) * p.H;
@@ -300,6 +304,27 @@ export class Stage {
     else if (lo > 0) dx = lo;
     else if (hi < 0) dx = hi;
     if (dx !== 0) { g.position.x += dx / cs; this.faceGuard = dx; }
+  }
+
+  /**
+   * 全身远景的脚：按当前帧的镜头算出鞋底在屏幕上的位置（不含上一帧的挪动量）。head 方式下鞋子露在下缘附近
+   * （鞋底高于“下缘 - 鞋高 - 余量”、且离下缘不超过 SHOE_SHIFT_MAX）时，一律往下挪到整只出画；ground 方式不挪。
+   * 挪动量平滑跟随（约 0.15 秒），镜头推近、环顾时连续变化；脚在不在画内也据此决定画不画接地阴影。
+   */
+  guardFeet(o, dt) {
+    const g = this.gChar, edge = -0.5;
+    const cs = Math.cos(o.roll);
+    for (const a of this.chars.actors.values()) {
+      if (!a.full || !a.footFit) { a.shoeNudge = 0; a.feetOnScreen = false; continue; }
+      const sole = g.position.y + g.scale.y * (a.footFit.footY + a.anim.oy) - o.hy;    // 屏幕坐标（滚转很小，忽略）
+      const sh = SHOE_H * a.pos.H * g.scale.y;
+      const lo = edge - sh - SHOE_MARGIN;
+      let want = 0;
+      if (a.footFit.mode !== 'ground' && sole > lo && sole - lo <= SHOE_SHIFT_MAX) want = lo - sole;   // 往下挪到整只出画
+      a.shoeScreen = (a.shoeScreen || 0) + (want - (a.shoeScreen || 0)) * (1 - Math.exp(-dt * 7));
+      a.shoeNudge = a.shoeScreen / (g.scale.y * cs);
+      a.feetOnScreen = sole + a.shoeScreen > edge + 0.002;
+    }
   }
 
   /**
