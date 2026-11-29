@@ -1,0 +1,317 @@
+// 舞台：把各层组装进两个场景（背景 / 前景），按镜头参数做分层视差，交给后期合成。
+//   背景场景：底图 → 环境光效（辉光、窗光尘埃）→ 后层粒子
+//   前景场景：角色（含阴影）→ 前层粒子 → 第一人称的手 → 镜中倒影 → 高潮镜头
+import { clamp, damp, ease } from '../util.js?v=202611292001-93c19d';
+import { Post } from './post.js?v=202611292001-93c19d';
+import { CameraRig } from './camera.js?v=202611292001-93c19d';
+import { PlateLayer } from './plate.js?v=202611292001-93c19d';
+import { FxSystem } from './particles.js?v=202611292001-93c19d';
+import { CharacterLayer } from './characters.js?v=202611292001-93c19d';
+import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611292001-93c19d';
+import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611292001-93c19d';
+import { VideoBudget } from '../assets.js?v=202611292001-93c19d';
+const T = window.YQThree;
+
+export class Stage {
+  constructor(canvas, { assets, tweens, audio }) {
+    this.canvas = canvas;
+    this.assets = assets;
+    this.tw = tweens;
+    this.audio = audio;
+    const r = this.renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    r.autoClear = false;
+    r.outputColorSpace = T.LinearSRGBColorSpace;
+    r.toneMapping = T.NoToneMapping;
+    this.camera = new T.OrthographicCamera(-0.28, 0.28, 0.5, -0.5, -10, 10);
+    this.camera.position.z = 5;
+    this.bgScene = new T.Scene();
+    this.fgScene = new T.Scene();
+    const G = (scene) => { const g = new T.Group(); scene.add(g); return g; };
+    this.gPlate = G(this.bgScene);
+    this.gBackFx = G(this.bgScene);
+    this.gChar = G(this.fgScene);
+    this.gFrontFx = G(this.fgScene);
+    this.gHand = G(this.fgScene);
+    this.gMirror = G(this.fgScene);
+    this.gScreenFx = G(this.fgScene);
+    this.gScreen = G(this.fgScene);
+
+    this.plate = new PlateLayer(this.gPlate);
+    this.fx = new FxSystem(this.gBackFx, this.gFrontFx, 0.8, { screen: this.gScreenFx, stage: this });
+    this.budget = new VideoBudget(2);
+    this.chars = new CharacterLayer(this.gChar, { assets, tweens, budget: this.budget });
+    this.hand = new HandLayer(this.gHand, { assets, tweens });
+    this.mirror = new MirrorLayer(this.gMirror, { assets, tweens });
+    this.clip = new ClipLayer(this.gScreen, { assets, tweens, audio });
+    this.rig = new CameraRig(tweens);
+    this.post = new Post(r);
+
+    // 画面状态（大多由导演补间）
+    this.fxs = {
+      dof: 0, dofTarget: 0, bgDim: 1, bgDimTarget: 1, defocus: 0, lid: 0, fade: 1,
+      letterbox: 0, vignetteAdd: 0, vignetteAddTarget: 0, vignetteOverride: null, exposure: 1,
+      grain: 0, satMul: 1, satMulTarget: 1, haze: 0, hazeTarget: 0, bgLift: 0, bgLiftTarget: 0,
+    };
+    this.grade = cloneGrade(GRADES.neutral);
+    this.gradeTarget = GRADES.neutral;
+    this.gradeRate = 2.5;
+    this.plateId = null;
+    this.time = 0;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.frameTimes = [];
+    this.adaptCooldown = 3;
+    this.voiceLevel = 0;
+    this.onPlateChange = null;
+    this.lost = false;
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; console.warn('[云绮传] WebGL 上下文丢失'); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; });
+  }
+
+  resize(w, h) {
+    this.cssW = w; this.cssH = h;
+    this.aspect = w / h;
+    const r = this.renderer;
+    r.setPixelRatio(this.dpr);
+    r.setSize(w, h, false);
+    const pw = Math.round(w * this.dpr), ph = Math.round(h * this.dpr);
+    this.post.setSize(pw, ph, this.dpr);
+    const a = this.aspect;
+    Object.assign(this.camera, { left: -a / 2, right: a / 2, top: 0.5, bottom: -0.5 });
+    this.camera.updateProjectionMatrix();
+    for (const L of [this.chars, this.hand, this.mirror, this.clip]) L.aspect = a;
+    this.chars.relayout();
+  }
+
+  /** 设置资源归属（按场释放用） */
+  setOwner(owner) { this.chars.owner = owner; this.hand.owner = owner; this.mirror.owner = owner; }
+
+  /** 换底图。crossfade 秒数（0 = 立即） */
+  async setPlate(id, { crossfade = 0, fx = true } = {}) {
+    const meta = this.assets.plate(id);
+    let tex = null;
+    if (meta && meta.src) tex = await this.assets.texture(meta.src, this.chars.owner);
+    if (!meta) console.info('[云绮传] 缺底图，用暗色兜底：', id);
+    this.plate.set(meta, tex, crossfade);
+    this.plateId = id;
+    this.plateLum = tex && tex.userData.lum != null ? tex.userData.lum : 0.3;
+    this.plateMean = tex && tex.userData.mean ? tex.userData.mean : null;
+    this.chars.eyeline = meta && meta.eyeline != null ? meta.eyeline : null;
+    this.chars.relayout();
+    this.fx.areaW = this.plate.width;
+    if (fx) this.fx.setSet(meta ? meta.fx || [] : []);
+    if (meta && meta.grade) this.setGrade(meta.grade, crossfade > 0 ? 1.2 : 0);
+    if (this.onPlateChange) this.onPlateChange(meta ? this.assets.url(meta.thumb || meta.src) : null);
+    return meta;
+  }
+
+  /** 直接用一份底图描述（标题主视觉等不在 plates 里的图） */
+  async setPlateMeta(meta, id = 'custom') {
+    const tex = meta && meta.src ? await this.assets.texture(meta.src, this.chars.owner) : null;
+    this.plate.set(meta, tex, 0);
+    this.plateId = id;
+    this.chars.eyeline = null;
+    this.fx.areaW = this.plate.width;
+    if (this.onPlateChange) this.onPlateChange(meta ? this.assets.url(meta.thumb || meta.src) : null);
+  }
+
+  setGrade(name, dur = 1.5) {
+    this.gradeTarget = getGrade(name);
+    if (dur <= 0) this.grade = cloneGrade(this.gradeTarget);
+    this.gradeRate = dur <= 0 ? 100 : 2.6 / Math.max(0.2, dur);
+  }
+
+  /** 景深：focus = 'char' | 'bg' | 'soft' | 'none' */
+  setDof(v) { this.fxs.dofTarget = v; }
+  setLetterbox(on, dur = 0.9) { return this.tw.to(this.fxs, { letterbox: on ? 0.072 : 0 }, dur, ease.inOutCubic); }
+
+  // ---------------------------------------------------------------- 转场
+  /** 眨眼：上下眼睑合拢 → 回调（换机位）→ 睁开。约 0.5 秒 */
+  async blink(swap, flow) {
+    await this.tw.to(this.fxs, { lid: 1 }, 0.17, ease.inCubic);
+    if (swap) await swap();
+    if (flow) await flow.wait(0.07);
+    await this.tw.to(this.fxs, { lid: 0 }, 0.3, ease.outCubic);
+  }
+
+  /** 睁眼：由黑到虚到实；long=false 用于换场题卡之后的短版本 */
+  async eyeOpen(long = true) {
+    const f = this.fxs;
+    f.fade = 0; f.lid = 1; f.defocus = 1; f.exposure = 0.35;
+    if (long) {
+      this.tw.to(f, { exposure: 0.8 }, 1.0, ease.inOutSine);
+      await this.tw.to(f, { lid: 0.5 }, 1.0, ease.inOutSine);
+      await this.tw.to(f, { lid: 0.82 }, 0.24, ease.inSine);       // 又沉了一下
+      this.tw.to(f, { defocus: 0 }, 2.0, ease.inOutSine);
+      this.tw.to(f, { exposure: 1 }, 1.4, ease.inOutSine);
+      await this.tw.to(f, { lid: 0 }, 1.1, ease.outCubic);
+    } else {
+      this.tw.to(f, { defocus: 0 }, 1.3, ease.inOutSine);
+      this.tw.to(f, { exposure: 1 }, 1.0, ease.inOutSine);
+      await this.tw.to(f, { lid: 0 }, 0.9, ease.outCubic);
+    }
+  }
+  fadeTo(v, dur = 0.6) { return this.tw.to(this.fxs, { fade: v }, dur, ease.inOutSine); }
+
+  // ---------------------------------------------------------------- 坐标
+  /** 底图归一化坐标 → 画布 CSS 像素 */
+  plateToScreen(x, y) {
+    const [lx, ly] = this.plate.toLocal(x, y);
+    const v = this._v || (this._v = new T.Vector3());
+    v.set(lx, ly, 0);
+    this.gPlate.updateMatrixWorld();
+    v.applyMatrix4(this.gPlate.matrixWorld);
+    v.project(this.camera);
+    return [(v.x * 0.5 + 0.5) * this.cssW, (0.5 - v.y * 0.5) * this.cssH];
+  }
+
+  /** 世界坐标（角色组内）→ 画布 CSS 像素 */
+  charToScreen(x, y) {
+    const v = this._v2 || (this._v2 = new T.Vector3());
+    v.set(x, y, 0);
+    this.gChar.updateMatrixWorld();
+    v.applyMatrix4(this.gChar.matrixWorld);
+    v.project(this.camera);
+    return [(v.x * 0.5 + 0.5) * this.cssW, (0.5 - v.y * 0.5) * this.cssH];
+  }
+
+  // ---------------------------------------------------------------- 每帧
+  layer(group, depth, o, F, clampPlate) {
+    const s = 1 + (o.zoom - 1) * (1 + 0.35 * depth);
+    const hx = Math.max(0, (this.plate.width * s - this.aspect) / 2 - 0.006);
+    const hy = Math.max(0, (this.plate.height * s - 1) / 2 - 0.006);
+    const k = 1 + 0.28 * depth;
+    let x = F[0] * (1 - s) - o.lx * hx * k;
+    let y = F[1] * (1 - s) - o.ly * hy * k;
+    if (clampPlate) { x = clamp(x, -hx, hx); y = clamp(y, -hy, hy); }
+    group.position.set(x, y, 0);
+    group.scale.set(s, s, 1);
+  }
+
+  frame(dt) {
+    if (this.lost) return;
+    this.time += dt;
+    this.adapt(dt);
+    const f = this.fxs;
+    f.dof = damp(f.dof, f.dofTarget, 2.2, dt);
+    f.bgDim = damp(f.bgDim, f.bgDimTarget, 2.0, dt);
+    f.vignetteAdd = damp(f.vignetteAdd, f.vignetteAddTarget, 2.0, dt);
+    f.satMul = damp(f.satMul, f.satMulTarget, 1.5, dt);
+    f.bgLift = damp(f.bgLift, f.bgLiftTarget, 1.6, dt);
+    f.haze = damp(f.haze, f.hazeTarget, 0.8, dt);
+    this.rig.haze = f.haze;
+    approachGrade(this.grade, this.gradeTarget, Math.min(1, 1 - Math.exp(-dt * this.gradeRate)));
+
+    // 推近的焦点：焦点角色的眼睛（世界坐标），否则画面中上部
+    const fp = this.chars.focusPoint();
+    if (fp) this.rig.setFocus(fp[0], fp[1]); else this.rig.setFocus(0, 0.1);
+    const o = this.rig.update(dt);
+    const F = [o.fx, o.fy];
+    this.layer(this.gPlate, 0, o, F, true);
+    this.gBackFx.position.copy(this.gPlate.position); this.gBackFx.scale.copy(this.gPlate.scale);
+    this.layer(this.gChar, 1, o, F, false);
+    this.layer(this.gFrontFx, 1.8, o, F, false);
+    // 手：跟着身体，几乎不随环顾移动；镜：介于两者之间
+    this.gHand.position.set(-o.lx * 0.012, -o.ly * 0.01, 0); this.gHand.scale.set(1, 1, 1);
+    // 镜中倒影：是“我凑近镜子看”，跟视线走，不随环顾平移；只随推近略放大
+    { const ms = 1 + (o.zoom - 1) * 0.5; this.gMirror.position.set(-o.lx * 0.01, -o.ly * 0.01, 0); this.gMirror.scale.set(ms, ms, 1); }
+    this.camera.position.set(o.hx, o.hy, 5);
+    this.camera.rotation.z = o.roll;
+
+    // 主光（换算到角色组坐标）用于边缘光方向
+    const kl = this.plate.keyLight();
+    let key = null;
+    if (kl) {
+      const [lx, ly] = this.plate.toLocal(kl.x, kl.y);
+      const wx = this.gPlate.position.x + lx * this.gPlate.scale.x, wy = this.gPlate.position.y + ly * this.gPlate.scale.y;
+      key = { wx: (wx - this.gChar.position.x) / this.gChar.scale.x, wy: (wy - this.gChar.position.y) / this.gChar.scale.y, color: kl.color };
+    }
+    // 人物层基本不动：保留原图白平衡，只做提亮美化（见 grades.js）
+    const bgp = this.bgGrade(this.grade, f);
+    // 远景人物的空气透视：取背景（调色后）的平均色，略向亮处靠
+    const pm = this.plateMean || [0.5, 0.5, 0.5];
+    const haze = [0, 1, 2].map(i => Math.min(1, pm[i] * bgp.gain[i] * 0.75 + 0.25));
+    const env = { grade: this.grade, key, voiceLevel: this.voiceLevel, rimMul: 1, charExposure: this.grade.charExposure, haze };
+    this.plate.update(dt);
+    this.fx.update(dt, this.fxAtten ?? 1);
+    this.chars.update(dt, env);
+    this.hand.update(dt, env);
+    this.mirror.update(dt);
+    this.clip.update(dt);
+
+    const g = this.grade;
+    // 数据里的 vignette 是情绪手段：映射整体减弱（≥0.9 的“闭眼黑场”保留原值）
+    const vo = f.vignetteOverride;
+    const vData = vo == null ? g.vignette : (vo >= 0.9 ? vo : Math.min(0.18, vo * 0.22));
+    const vignette = clamp(vData + f.vignetteAdd, 0, 1.2);
+    // 高潮镜头在播：它本身就是这一刻的画面（开场的睁眼镜头也在其中），眼睑/虚焦/黑场/暗角都让位
+    const clipOn = this.clip.playing && this.clip.anim.a > 0.01;
+    // 焦点人物身后的局部压暗：背景越亮越需要（暗背景上本来就分得开）
+    const bright = clamp((this.bgLumOut - 0.34) / 0.2, 0, 1);
+    bgp.spots = this.chars.spots(dt).map(sp => {
+      const [cx, cy] = this.charToScreen(sp.x, sp.y);
+      const [rx] = this.charToScreen(sp.x + sp.rx, sp.y);
+      const [, ry] = this.charToScreen(sp.x, sp.y - sp.ry);
+      return { uv: [cx / this.cssW, 1 - cy / this.cssH, Math.abs(rx - cx) / this.cssW, Math.abs(ry - cy) / this.cssH], k: 0.14 * sp.k * bright };
+    });
+    // 亮底图上泛光和光效都收一点（不然整片发白发雾）
+    const bloomK = 1 - 0.45 * clamp((this.bgLumOut - 0.45) / 0.22, 0, 1);
+    this.fxAtten = 1 - 0.5 * clamp((this.bgLumOut - 0.4) / 0.25, 0, 1);
+    this.post.render(this.bgScene, this.fgScene, this.camera, {
+      bg: bgp,
+      // 泛光阈值整体抬高：留给烛火、灯这些真正的高光，白衣服不发虚
+      dof: f.dof, bgDim: f.bgDim, defocus: clipOn ? 0 : Math.min(1, f.defocus + f.haze * 0.16), bloom: g.bloom * (1 + f.haze * 0.3) * bloomK, threshold: g.threshold,
+      exposure: clipOn ? 1 : f.exposure, grain: f.grain, vignette: clipOn ? 0 : vignette, letterbox: f.letterbox,
+      lid: clipOn ? f.lid * (1 - this.clip.anim.a) : f.lid, fade: clipOn ? f.fade * (1 - this.clip.anim.a) : f.fade,
+      time: this.time, aspect: this.aspect, grade: g, satMul: f.satMul, bloomFromMain: this.clip.playing,
+    });
+  }
+
+  /**
+   * 背景层调色参数：自动曝光（向预设的目标亮度靠，只提不过曝）× 白平衡中和（底图偏橙时往中性拉一部分）
+   * × 预设的轻微色温倾向；人物在场时再略提亮、降一点对比（f.bgLift，由导演按在场与否设置）。
+   */
+  bgGrade(g, f) {
+    const lum = this.plateLum ?? 0.35, mean = this.plateMean;
+    const target = g.bgTarget ?? 0.42;
+    const ae = Math.min(1.55, Math.max(0.92, Math.sqrt(target / Math.max(0.04, lum))));
+    let wb = [1, 1, 1];
+    if (mean) {
+      const m = (mean[0] + mean[1] + mean[2]) / 3 || 1;
+      wb = mean.map(v => Math.min(1.1, Math.max(0.92, 1 + ((m / Math.max(0.02, v)) - 1) * 0.28)));
+      const wl = 0.2126 * wb[0] + 0.7152 * wb[1] + 0.0722 * wb[2];
+      wb = wb.map(v => v / wl);
+    }
+    const lift = f.bgLift;
+    const k = (g.bgExposure ?? 1) * ae * (1 + 0.05 * lift);
+    const o = this._bg || (this._bg = { gain: [1, 1, 1] });
+    for (let i = 0; i < 3; i++) o.gain[i] = k * wb[i] * g.bgTemp[i];
+    o.sat = (g.bgSat ?? 1) * (f.satMul ?? 1);
+    o.contrast = (g.bgContrast ?? 1) * (1 - 0.05 * lift);
+    o.lift = (g.bgLift ?? 0.02) + 0.02 * lift;
+    o.night = g.night || 0;
+    // 调色后背景的平均亮度（估计）：光效、泛光、人物身后压暗按它自适应
+    this.bgLumOut = Math.min(1, lum * k * (0.2126 * wb[0] * g.bgTemp[0] + 0.7152 * wb[1] * g.bgTemp[1] + 0.0722 * wb[2] * g.bgTemp[2]));
+    return o;
+  }
+
+  /** 自适应分辨率：持续掉帧就降低渲染倍率（只降不升，避免来回抖） */
+  adapt(dt) {
+    this.adaptCooldown -= dt;
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length > 90) this.frameTimes.shift();
+    if (this.adaptCooldown > 0 || this.frameTimes.length < 90) return;
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    if (avg > 0.026 && this.dpr > 1.01) {
+      this.dpr = Math.max(1, this.dpr - 0.25);
+      console.info('[云绮传] 帧率偏低，渲染倍率降到', this.dpr);
+      this.resize(this.cssW, this.cssH);
+      this.frameTimes.length = 0;
+      this.adaptCooldown = 4;
+    }
+  }
+
+  info() {
+    const i = this.renderer.info;
+    return { textures: i.memory.textures, geometries: i.memory.geometries, calls: i.render.calls, videos: this.budget.used, dpr: this.dpr };
+  }
+}
