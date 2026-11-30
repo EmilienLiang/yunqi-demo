@@ -11,8 +11,8 @@
 //   stage.eyes              close / open / blink；首个 beat 以闭眼黑场开始直到第一个 eyes:"open"
 //   clip.with               高潮镜头压在某句配音下播；视频结束后该句（及期间的 cues）的 stage 才生效
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611301848-a3ca6e';
-import { track } from './telemetry.js?v=202611301848-a3ca6e';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611302152-dc742a';
+import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202611302152-dc742a';
 
 const LOG = '[云绮传]';
 const countW = s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));
@@ -115,7 +115,7 @@ export class Director {
     const sceneChanged = beat.scene !== this.sceneN;
     const scene = S.scene(beat.scene) || { n: beat.scene, title: '', act: 0 };
     this.state.reachBeat(id);
-    if (sceneChanged) track('scene', { n: beat.scene, beat: id });
+    beatEnter(id, beat.scene);
     const bg = S.resolveBg(beat.bg, this.state.run.selected);
     const enter = beat.enter || {};
     let trans = enter.transition;
@@ -129,14 +129,18 @@ export class Director {
     this.ui.showSeal(true);
 
     let preload = Promise.resolve();
+    const loadT0 = performance.now();
     if (sceneChanged) {
       this.ui.loading(true, 0);
+      this.loading = true;
       preload = this.assets.preloadScene(S, beat.scene, this.state.run.selected, p => this.ui.loading(true, p));
     }
     const s0 = (beat.steps || [])[0];
     const setup = async () => {
-      await this.race(preload);
+      try { await this.race(preload); } finally { this.loading = false; }
       this.ui.loading(false);
+      // 到达新的一场：带本场预载用时
+      if (sceneChanged) track('scene', { n: beat.scene, beat: id, loadMs: Math.round(performance.now() - loadT0), pct: pctOf(id) });
       const owner = 'scene:' + beat.scene;
       st.setOwner(owner);
       if (sceneChanged) {
@@ -311,6 +315,7 @@ export class Director {
   async playLine(line, opts = {}) {
     const S = this.story, st = this.stage, ui = this.ui, A = this.audio;
     this.setPhase('line', { id: line.id, kind: line.kind });
+    this.lineId = line.id;
     const subs = (line.subs && line.subs.length ? line.subs : splitSubs(line.text || '')).filter(Boolean);
     const cues = (line.cues || []).filter(c => c && c.stage);
     // 高潮镜头压在这句下面：视频期间 stage 与 cues 都延后
@@ -392,6 +397,7 @@ export class Director {
         const r = await this.flow.waitOr(dur * W[k] / sum, this.params.auto ? null : this.tapSig);
         if (r === 'signal') {
           // 点按：跳到下一屏起点。被跳过的 sub 上的 cue 按顺序全部生效（人物、机位、音乐状态不能丢）
+          note('skip');
           let to = scrEnd(si);
           const hook = opts.beforeSub && !this.advanced ? opts.beforeSub.k : null;
           if (hook != null && hook > k && hook < to) { this.warnOnce('skiphook:' + line.id, `字幕：${line.id} 手势点 ${hook} 不在屏起点（已按手势点截断）`); to = hook; }
@@ -641,7 +647,7 @@ export class Director {
     else if (keys.length === 1 && sel[keys[0]] != null) idx = sel[keys[0]];
     const end = idx != null ? S.endings[idx] : null;
     this.state.finish(end ? idx : null);
-    track('finish', { ending: end ? idx : null, tokens: this.state.run.tokens.length });
+    track('finish', { ending: end ? idx : null, tokens: this.state.run.tokens.length, playSec: playSec(), pct: 100 });
     ui.clearSubs(); ui.shade(false);
     await this.race(st.fadeTo(1, 1.4));
     this.audio.stopVoices(0.3);
@@ -682,6 +688,7 @@ export class Director {
     const title = end ? end.title : (fb.title || S.meta.title || '云绮传');
     const card = ui.endCard({ title, kicker: (end && end.kicker) || S.meta.endingKicker || '寿宴前夜 · 待续', tokens: this.state.run.tokens, seen: this.state.meta.endings, total: S.endings.length || 4 });
     this.setPhase('endcard', { ending: end ? idx : null });
+    setInGame(false);                    // 结局卡上不再计有效游玩时间
     await this.wait(1.4);
     if (end) {
       // 引语接回上一段，合成段落

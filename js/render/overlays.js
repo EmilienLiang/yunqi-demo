@@ -1,6 +1,6 @@
 // 近景层：第一人称的手、镜中倒影、全屏高潮镜头（clip）。
-import { ease } from '../util.js?v=202611301848-a3ca6e';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611301848-a3ca6e';
+import { ease } from '../util.js?v=202611302152-dc742a';
+import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202611302152-dc742a';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -240,7 +240,7 @@ export class ClipLayer {
 
   /** 首次点按时调用：在用户手势里让这个元素播放一次，之后才能带声播放（iOS） */
   bless(firstUrl) {
-    if (!this.el) this.el = makeVideo(firstUrl || '');
+    if (!this.el) { this.el = makeVideo(firstUrl || ''); watchMedia(this.el, this.assets, 'clip', { shouldPlay: () => this.playing }); }
     if (!this.blessed) {
       this.el.muted = false;
       this.el.removeAttribute('muted');
@@ -261,7 +261,7 @@ export class ClipLayer {
     const meta = this.assets.clip(id);
     if (!meta) { console.info('[云绮传] 缺高潮镜头：', id); return; }
     const url = this.assets.url(meta.src);
-    if (!this.el) this.el = makeVideo(url);     // 还没有过用户手势：只能静音播放
+    if (!this.el) { this.el = makeVideo(url); watchMedia(this.el, this.assets, 'clip', { shouldPlay: () => this.playing }); }     // 还没有过用户手势：只能静音播放
     const el = this.el;
     const wantSound = meta.audio !== false && !meta.audioSrc && !!this.blessed && !this.audio.muted;
     el.muted = !wantSound;

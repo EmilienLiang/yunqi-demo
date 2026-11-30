@@ -1,7 +1,40 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild } from './data.js?v=202611301848-a3ca6e';
+import { withBuild } from './data.js?v=202611302152-dc742a';
+import { assetFail } from './game/telemetry.js?v=202611302152-dc742a';
 const LOG = '[云绮传]';
+
+// 下载重试（贴图、配音在这里；JSON 在 data.js；共用 net.js 的间隔与超时）
+import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202611302152-dc742a';
+export { fetchRetry };
+
+/**
+ * 视频、音乐元素：出 error 时把同一地址重设一次再试（每个地址只重试一次）；再失败才算失败。
+ * shouldPlay()：重设后要不要接着播（不传则按出错前是否在播）。onFinal：最终失败时调用。
+ */
+export function watchMedia(el, assets, kind, { shouldPlay = null, onFinal = null } = {}) {
+  if (!el || el._yqWatch) return;
+  el._yqWatch = true;
+  el.addEventListener('playing', () => { el._yqPlaying = true; });
+  el.addEventListener('pause', () => { el._yqPlaying = false; });
+  el.addEventListener('error', () => {
+    const src = el.getAttribute('src');
+    if (!src) return;                         // 主动清空地址时的 error 不算
+    if (el._yqRetried !== src) {
+      el._yqRetried = src;
+      const play = shouldPlay ? null : el._yqPlaying;
+      setTimeout(() => {
+        if (el.getAttribute('src') !== src) return;   // 期间已经换了别的地址
+        try { el.src = src; el.load(); } catch (e) { /* */ }
+        const want = shouldPlay ? shouldPlay() : play;
+        if (want) { try { const p = el.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ } }
+      }, RETRY_GAPS[0]);
+      return;
+    }
+    try { onFinal && onFinal(); } catch (e) { /* */ }
+    if (assets) assets.noteFail(src, kind + ' error');
+  });
+}
 
 export class Assets {
   constructor(manifest, base) {
@@ -10,6 +43,7 @@ export class Assets {
     this.tex = new Map();       // url -> { tex, promise, refs:Set(sceneKey) }
     this.vo = new Map();        // id -> { buf: ArrayBuffer|null, promise, audio: AudioBuffer|null }
     this.failed = new Set();
+    this.failedAt = new Map();  // url -> 贴图最终失败的时刻（30 秒内再用到直接当失败，不再重试）
     this.loader = new T.ImageLoader();
   }
   url(src) { return /^(https?:|data:|blob:)/.test(src) ? src : withBuild(src.startsWith('/') ? src : this.base + src); }
@@ -26,6 +60,25 @@ export class Assets {
     if (this.failed.has(url)) return;
     this.failed.add(url);
     console.info(LOG, '素材加载失败（已跳过）：', url, why || '');
+    assetFail(url, why);
+  }
+
+  /** 读一张图：失败或 20 秒没回音就重试（间隔 0.6 秒、2 秒），共 3 次 */
+  loadImage(url) {
+    return new Promise((resolve, reject) => {
+      let attempt = 0;
+      const go = () => {
+        let done = false;
+        const fail = why => {
+          if (done) return; done = true; clearTimeout(timer);
+          if (attempt < RETRY_GAPS.length) setTimeout(go, RETRY_GAPS[attempt++]);
+          else reject(why);
+        };
+        const timer = setTimeout(() => fail('timeout'), RETRY_TIMEOUT);
+        this.loader.load(url, img => { if (done) return; done = true; clearTimeout(timer); resolve(img); }, undefined, () => fail('error'));
+      };
+      go();
+    });
   }
 
   /** 加载纹理（不生成 mipmap；预乘 alpha 上传，边缘不出黑边） */
@@ -34,9 +87,12 @@ export class Assets {
     const url = this.url(src);
     let rec = this.tex.get(url);
     if (rec) { rec.refs.add(owner); return rec.promise; }
+    // 刚彻底失败过（3 次都没下下来）的贴图：30 秒内再用到直接返回失败，免得每次都多等两三秒
+    const failedAt = this.failedAt.get(url);
+    if (failedAt != null && performance.now() - failedAt < 30000) return Promise.resolve(null);
     rec = { tex: null, refs: new Set([owner]), promise: null };
     rec.promise = new Promise(resolve => {
-      this.loader.load(url, img => {
+      this.loadImage(url).then(img => {
         const t = new T.Texture(img);
         t.colorSpace = T.NoColorSpace;
         t.generateMipmaps = false;
@@ -52,7 +108,7 @@ export class Assets {
         t.userData.mean = st ? st.mean : null;
         rec.tex = t;
         resolve(t);
-      }, undefined, () => { this.noteFail(url); this.tex.delete(url); resolve(null); });
+      }, why => { this.noteFail(url, why); this.failedAt.set(url, performance.now()); this.tex.delete(url); resolve(null); });
     });
     this.tex.set(url, rec);
     return rec.promise;
@@ -83,9 +139,9 @@ export class Assets {
     rec = { buf: null, audio: null, owner, promise: null };
     const url = this.url(meta.src);
     // no-cache：配音文件会整体重录（同名换内容），每次向服务器确认；时长一律以解码后的真实时长为准
-    rec.promise = fetch(url, { cache: 'no-cache' }).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    rec.promise = fetchRetry(url, 'arrayBuffer', { cache: 'no-cache' })
       .then(b => { rec.buf = b; return rec; })
-      .catch(e => { this.noteFail(url, e); return null; });
+      .catch(e => { this.noteFail(url, e && e.message); return null; });
     this.vo.set(id, rec);
     return rec.promise;
   }

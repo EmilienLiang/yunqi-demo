@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>云绮传</title>
-<link rel="stylesheet" href="css/game.css?v=202611301848-a3ca6e">
+<link rel="stylesheet" href="css/game.css?v=202611302152-dc742a">
 </head>
 <body>
 <div id="backdrop"></div>
@@ -19,11 +19,60 @@
   <div id="ui"></div>
 </div>
 <div id="rotate"><i></i>请竖持手机</div>
+<script>window.YQ_BUILD = "202611302152-dc742a";</script>
+<script>window.YQ_CONFIG = {"telemetry": {"endpoint": "https://tls-cn-hongkong.volces.com/WebTracks?TopicId=b4c6b429-b84a-4fcb-a1ab-52b935d21551&ProjectId=6e71bc0c-0633-4c0b-ad31-f8b64b9bf603", "format": "tls"}};</script>
 <script>
-  // 埋点配置（默认只写本地）：window.YQ_CONFIG = { telemetry: { endpoint: '' } };
+  // 配置（开发目录不配置：只写本地、不联网）。发布包里 release.py 按 game/qa/telemetry_config.json 在上面写入：
+  //   window.YQ_CONFIG = { telemetry: { endpoint: 'https://…/WebTracks?TopicId=…&ProjectId=…', format: 'tls' } };
+  //   另可设 audio: { ignoreSilentSwitch: false } 关掉「静音键拨下也出声」。
 </script>
-<script>window.YQ_BUILD = "202611301848-a3ca6e";</script>
-<script src="vendor/three-r170.js?v=202611301848-a3ca6e"></script>
-<script type="module" src="js/main.js?v=202611301848-a3ca6e"></script>
+<script>
+/* 埋点第一条 pv：在加载引擎之前发出（统计还没加载完就走了的人）；建立 window.YQ_T，js/game/telemetry.js 接着用 */
+(function(){try{
+var w=window,n=navigator,S=w.localStorage,
+g=function(k){try{return S.getItem(k)}catch(e){return null}},
+s=function(k,v){try{S.setItem(k,v)}catch(e){}},
+r=function(k){for(var x='';x.length<k;)x+='abcdefghijklmnopqrstuvwxyz0123456789'[Math.random()*36|0];return x},
+q=new URLSearchParams(location.search),cl=function(v){return(v||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||null},
+u=g('yq.uid'),isNew=!u,chNow=cl(q.get('ch')),ch=cl(g('yq.ch')),first=+g('yq.first')||0,visit=(+g('yq.visits')||0)+1,
+dbg='beat auto speed choices presel mute story manifest reset fps title hold duo duok far'.split(' ').some(function(k){return q.has(k)})?1:0;
+if(!u){u=r(12);s('yq.uid',u)}
+if(!ch&&chNow){ch=chNow;s('yq.ch',ch)}
+if(!first){first=Date.now();s('yq.first',''+first)}
+s('yq.visits',''+visit);
+var T=w.YQ_T={uid:u,sid:r(10),seq:0,ch:ch,visit:visit,dbg:dbg,q:[],busy:new Set()},Q;
+try{Q=JSON.parse(g('yq.tq')||'[]');if(Q&&Q.length)T.q=Q}catch(e){}
+var a=n.userAgent,m=function(re){var x=a.match(re);return x?x[1].replace(/_/g,'.'):null},
+ipad=/Macintosh/.test(a)&&n.maxTouchPoints>1,
+os=/iPhone|iPad|iPod/.test(a)||ipad?'iOS':/Android/.test(a)?'Android':/Windows/.test(a)?'Windows':/Mac OS X/.test(a)?'Mac':/Linux/.test(a)?'Linux':'other',
+osv=os=='iOS'?(m(/OS (\d+[_.]\d+)/)||m(/Version\/(\d+\.\d+)/)):os=='Android'?m(/Android (\d+(?:\.\d+)?)/):os=='Windows'?m(/Windows NT (\d+\.\d+)/):os=='Mac'?m(/Mac OS X (\d+[_.]\d+)/):null,
+app=/MicroMessenger/i.test(a)?'wechat':/\bQQ\//.test(a)?'qq':/aweme|BytedanceWebview|ByteLocale|NewsArticle/i.test(a)?'douyin':/xhsdiscover/i.test(a)?'xhs':/Weibo/i.test(a)?'weibo':/AlipayClient/i.test(a)?'alipay':/DingTalk/i.test(a)?'dingtalk':/Kwai|Kuaishou/i.test(a)?'kuaishou':/Bilibili/i.test(a)?'bilibili':null,
+br=/EdgA?\/|EdgiOS/.test(a)?'edge':/MQQBrowser|QQBrowser/.test(a)?'qq':/UCBrowser|UCWEB/.test(a)?'uc':/Quark/.test(a)?'quark':/HuaweiBrowser|HBPC/.test(a)?'huawei':/MiuiBrowser|XiaoMi/.test(a)?'xiaomi':/HeyTapBrowser|OppoBrowser/.test(a)?'oppo':/VivoBrowser/.test(a)?'vivo':/SamsungBrowser/.test(a)?'samsung':/CriOS|Chrome\//.test(a)?'chrome':/FxiOS|Firefox\//.test(a)?'firefox':/Safari\//.test(a)?'safari':'other',
+ref=null,c=n.connection,tz=null,
+md=os=='Android'?(((a.match(/\(([^)]*)\)/)||[])[1]||'').split(';').map(function(x){return x.trim()}).filter(function(x){return /Build\//.test(x)||!/^(Linux|U|wv|K|Android.*|HarmonyOS|OpenHarmony.*|HMSCore.*|[a-z]{2}[-_][a-zA-Z]{2})$/.test(x)})[0]||'').replace(/\s*Build\/.*$/,'').slice(0,40)||null:null;
+try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||null}catch(e){}
+try{ref=document.referrer?new URL(document.referrer).hostname:null}catch(e){}
+var pv={t:Date.now(),uid:u,sid:T.sid,seq:T.seq++,ch:ch,visit:visit,build:w.YQ_BUILD||null,e:'pv',chNow:chNow,first:first,isNew:isNew,
+os:os,osv:osv,br:br,app:app,sw:screen.width,sh:screen.height,dpr:w.devicePixelRatio||1,vw:w.innerWidth,vh:w.innerHeight,
+net:c&&c.effectiveType||null,ref:ref,host:location.hostname||null,save:!!g('yq.run.v1'),
+model:md,lang:n.language||null,tz:tz,cores:n.hardwareConcurrency||null,mem:n.deviceMemory||null};
+if(dbg)pv.dbg=1;
+for(var k in pv)if(pv[k]==null)delete pv[k];
+T.pv=pv;
+var C=w.YQ_CONFIG&&w.YQ_CONFIG.telemetry;
+if(C&&C.endpoint){
+T.q.push(pv);if(T.q.length>300)T.q.splice(0,T.q.length-300);s('yq.tq',JSON.stringify(T.q));
+var F=C.format||'json';
+if((F=='json'||F=='tls')&&w.fetch){var b=T.q.slice(0,50);b.forEach(function(e){T.busy.add(e)});
+/* tls（火山日志服务）：{Source,Logs}，值一律转字符串；两种格式都只带 text/plain，不触发预检 */
+var B=F=='tls'?JSON.stringify({Source:'web',Logs:b.map(function(e){var o={};for(var k in e)o[k]=String(e[k]);return o})}):JSON.stringify(b);
+fetch(C.endpoint,{method:'POST',body:B,headers:{'Content-Type':'text/plain;charset=UTF-8'},keepalive:true,credentials:'omit'})
+.then(function(x){var z=x.status;return z>=200&&z<300?1:z>=400&&z<500&&z!=408&&z!=429?2:0},function(){return 0}).then(function(r){b.forEach(function(e){T.busy.delete(e)});
+/* 1 送达；2 服务端拒收（4xx）：丢掉、记数；0 断网/5xx：留着，稍后由 telemetry.js 重试 */
+if(r){b.forEach(function(e){var i=T.q.indexOf(e);if(i>=0)T.q.splice(i,1)});if(r==2)T.dropped=(T.dropped||0)+b.length;s('yq.tq',JSON.stringify(T.q))}else{T.fails=1;T.retryAt=Date.now()+5000}})}}
+}catch(e){}})();
+</script>
+<script src="vendor/three-r170.js?v=202611302152-dc742a"></script>
+<script type="module" src="js/main.js?v=202611302152-dc742a"></script>
 </body>
 </html>

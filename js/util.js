@@ -196,7 +196,8 @@ export function estimateDuration(text, kind = 'narr') {
 }
 
 export function haptic(pattern) {
-  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* 不支持就算了 */ }
+  // 还没有过用户手势时浏览器会拦下并在控制台打警告（自动测试里常见），这时不调
+  try { const ua = navigator.userActivation; if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(pattern); } catch (e) { /* 不支持就算了 */ }
 }
 
 export function parseParams() {

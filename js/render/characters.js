@@ -10,8 +10,8 @@
 // 站位：manifest 的 scale 是相对身高（1 = 最高的男主），以图层底边中点为锚缩放；两人同框时整体退后（×0.8，以视平线为准）、
 //       左右拉开，说话的人到前面（略大、清晰），另一个略退后带一点虚化；底边截断露在画面里时（远景、两人同框）底部柔和渐隐 + 空气透视。
 // 轮廓外一圈极淡的柔和投影（黑 7%），让浅色衣服从亮背景里分出来；身后背景的局部压暗在背景调色里做（见 spots()）。
-import { clamp, ease, hexToRGB } from '../util.js?v=202611301848-a3ca6e';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611301848-a3ca6e';
+import { clamp, ease, hexToRGB } from '../util.js?v=202611302152-dc742a';
+import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202611302152-dc742a';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -515,7 +515,8 @@ class Actor {
       const k = keyOf(o.key || perClip(v.key, kind, '#00b140'));
       const rec = { kind, el, tex, ok: true, key: k, rect,
         p: [o.sim ?? perClip(v.sim, kind, 0.14), o.blend ?? perClip(v.blend, kind, 0.06), o.spill ?? perClip(v.spill, kind, 0.85), o.choke ?? perClip(v.choke, kind, 1)] };
-      el.addEventListener('error', () => { rec.ok = false; A.noteFail(el.src, 'video error'); });
+      // 出错先把同一地址重设一次再试；再失败才退回静帧
+      watchMedia(el, A, 'video', { onFinal: () => { rec.ok = false; } });
       el.addEventListener('ended', () => this.onEnded(rec));
       return rec;
     };

@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611301848-a3ca6e';
-import { paperTexture, inkTexture } from './textures.js?v=202611301848-a3ca6e';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611302152-dc742a';
+import { paperTexture, inkTexture } from './textures.js?v=202611302152-dc742a';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -550,8 +550,10 @@ export class UI {
           const v = Number(inp.value) / 100;
           inp.style.setProperty('--p', inp.value + '%');
           inp.parentElement.querySelector('span').textContent = inp.value;
+          const prev = state.meta.settings[inp.dataset.k];
           audio.setVolume(inp.dataset.k, v);
           state.meta.settings[inp.dataset.k] = v;
+          if ((prev === 0) !== (v === 0)) this.emit('vol', { k: inp.dataset.k, v });   // 拖到 0 或从 0 拖回来（埋点）
         });
         inp.addEventListener('change', () => { state.persist(); audio.sfx(inp.dataset.k === 'sfx' ? 'bell' : 'ui_tap'); });
       }

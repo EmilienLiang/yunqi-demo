@@ -1,7 +1,7 @@
 // 镜头：常驻手持呼吸 + 指令运镜（push/pull/pan/tilt/shake/settle）+ 触摸环顾 + 说话时轻推。
 // 输出的是“2.5D 镜头参数”：look（在底图上的朝向，-1..1）、zoom、roll、手持位移、焦点。
 // 舞台按层深把这些参数换算成每一层的位移与缩放（视差）。
-import { clamp, damp, ease, fbm1, noise1 } from '../util.js?v=202611301848-a3ca6e';
+import { clamp, damp, ease, fbm1, noise1 } from '../util.js?v=202611302152-dc742a';
 
 export class CameraRig {
   constructor(tweens) {

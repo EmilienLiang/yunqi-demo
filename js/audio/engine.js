@@ -4,8 +4,9 @@
 //     ├ 人声总线 ← 配音（narr/thought 干声贴耳；self/speech 送房间混响）
 //     ├ 音效总线 ← 合成音效 + 环境声（环境声在选择时压低）
 //     └ 混响回路 ← 程序生成的房间脉冲响应
-import { SFX, resolveSfx } from './sfx.js?v=202611301848-a3ca6e';
-import { AMBIENCE, resolveAmb } from './ambience.js?v=202611301848-a3ca6e';
+import { SFX, resolveSfx } from './sfx.js?v=202611302152-dc742a';
+import { watchMedia, fetchRetry } from '../assets.js?v=202611302152-dc742a';
+import { AMBIENCE, resolveAmb } from './ambience.js?v=202611302152-dc742a';
 
 const LOG = '[云绮传]';
 
@@ -77,6 +78,8 @@ export class AudioEngine {
     el.crossOrigin = 'anonymous';
     el.loop = false;
     const slot = { el, gain: this.ctx.createGain(), src: null, id: null, routed: false };
+    // 音乐文件出错：同一地址重设一次再试；这一路仍是当前曲目才接着播
+    watchMedia(el, this.assets, 'music', { shouldPlay: () => !!this.musicId && this.mus && this.mus[this.musIdx] === slot && !this.paused });
     slot.gain.gain.value = 0;
     try {
       slot.src = this.ctx.createMediaElementSource(el);
@@ -88,6 +91,12 @@ export class AudioEngine {
 
   /** 首次点按时调用（必须在用户手势的同步调用栈里） */
   unlock() {
+    // iPhone 侧边静音键：把音频会话设为「播放」类，静音键拨下时也出声（Safari 17+ 的 navigator.audioSession）。
+    // window.YQ_CONFIG.audio.ignoreSilentSwitch = false 可关掉（默认开）。
+    try {
+      const ac = (window.YQ_CONFIG && window.YQ_CONFIG.audio) || {};
+      if (ac.ignoreSilentSwitch !== false && navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
+    } catch (e) { /* */ }
     if (!this.init()) return;
     const c = this.ctx;
     try { c.resume(); } catch (e) { /* */ }
@@ -345,7 +354,7 @@ export class AudioEngine {
   playOneShot(url, bus = 'sfx') {
     if (!this.ctx) return null;
     const h = { stop: () => {} };
-    fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((res, rej) => this.ctx.decodeAudioData(b, res, rej))).then(buf => {
+    fetchRetry(url, 'arrayBuffer').then(b => new Promise((res, rej) => this.ctx.decodeAudioData(b, res, rej))).then(buf => {
       const s = this.ctx.createBufferSource(); const g = this.ctx.createGain();
       s.buffer = buf; s.connect(g); g.connect(bus === 'music' ? this.musicBus : this.sfxBus); s.start();
       h.stop = (f = 0.3) => { g.gain.setTargetAtTime(0, this.ctx.currentTime, f / 3); setTimeout(() => { try { s.stop(); } catch (e) { /* */ } }, f * 1000 + 50); };

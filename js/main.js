@@ -1,15 +1,16 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611301848-a3ca6e';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611301848-a3ca6e';
-import { Assets } from './assets.js?v=202611301848-a3ca6e';
-import { Stage } from './render/stage.js?v=202611301848-a3ca6e';
-import { AudioEngine } from './audio/engine.js?v=202611301848-a3ca6e';
-import { UI } from './ui/ui.js?v=202611301848-a3ca6e';
-import { Input } from './ui/input.js?v=202611301848-a3ca6e';
-import { GameState } from './game/state.js?v=202611301848-a3ca6e';
-import { Director } from './game/director.js?v=202611301848-a3ca6e';
-import { track, readTelemetry, newSession } from './game/telemetry.js?v=202611301848-a3ca6e';
+import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202611302152-dc742a';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202611302152-dc742a';
+import { Assets } from './assets.js?v=202611302152-dc742a';
+import { Stage } from './render/stage.js?v=202611302152-dc742a';
+import { AudioEngine } from './audio/engine.js?v=202611302152-dc742a';
+import { UI } from './ui/ui.js?v=202611302152-dc742a';
+import { Input } from './ui/input.js?v=202611302152-dc742a';
+import { GameState } from './game/state.js?v=202611302152-dc742a';
+import { Director } from './game/director.js?v=202611302152-dc742a';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString } from './game/telemetry.js?v=202611302152-dc742a';
+import { buildProgress } from './game/progress.js?v=202611302152-dc742a';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
@@ -18,6 +19,7 @@ const DEFAULT_HOOK = '东院送了三天带毒的燕窝，想毁我的脸。我�
 async function boot() {
   const params = parseParams();
   if (params.reset) GameState.wipe();
+  initTelemetry({ canvas: document.getElementById('gl') });    // 尽早：加载阶段的报错也记得到
   if (!window.YQThree) { document.body.innerHTML = '<p style="color:#eee;padding:2em">three-r170.js 没有加载。</p>'; return; }
 
   const [{ json: storyJson, url: storyUrl }, man] = await Promise.all([loadStory(params), loadManifest(params)]);
@@ -25,6 +27,13 @@ async function boot() {
   const assets = new Assets(man.json, man.base);
   console.info(LOG, `剧情：${storyUrl}　素材清单：${man.url || '无'}`);
   reportAudit(audit(story, man.json));
+  // 埋点的进度百分比：数据加载完一次算好（beat → pct）
+  try {
+    const vo = (man.json && man.json.vo) || {};
+    const prog = buildProgress(storyJson, id => (vo[id] && vo[id].dur) || 0);
+    if (prog.problems.length) console.warn(LOG, '进度百分比算不了（埋点里 pct 为空）：', prog.problems.join('；'));
+    else setProgress(prog.pct);
+  } catch (e) { /* 埋点不影响游戏 */ }
 
   const state = new GameState(story);
   const flow = new Flow();
@@ -39,6 +48,12 @@ async function boot() {
   ui.applySkin(assets);
   const input = new Input(stageEl);
   const director = new Director({ story, state, stage, audio, ui, input, assets, params, flow, tweens });
+  bindGame({
+    status: () => ({ beat: director.beatId, line: director.lineId || null, phase: director.loading ? 'loading' : director.phase }),
+    auto: () => !!(director.auto || params.auto),
+    sound: () => ({ muted: !!audio.muted, zero: ['music', 'voice', 'sfx'].filter(k => audio.settings[k] === 0) }),
+  });
+  director.phaseSig.on(onPhase);
 
   // ------------------------------------------------------------ 版式：手机全屏；宽屏居中 9:16，两侧铺虚化场景
   const backdrop = $('#backdrop');
@@ -85,8 +100,10 @@ async function boot() {
     director.paused = on;
     flow.paused = on;
     if (on) audio.pauseAll(); else audio.resumeAll();
+    setPaused(on);
   });
-  ui.on('auto', v => { director.auto = v; });
+  ui.on('auto', v => { director.auto = v; track('setting', { k: 'auto', v }); });
+  ui.on('vol', ({ k, v }) => track('setting', { k, v }));     // 某一路音量拖到 0、或从 0 拖回来
   ui.on('tokenbox', () => track('tokenbox'));
   ui.on('chapter', n => {
     state.enterScene(n);
@@ -95,7 +112,7 @@ async function boot() {
   });
   ui.on('again', () => {
     track('replay');
-    newSession();
+    setInGame(true);
     state.newRun();
     ui.hideEnd();
     director.sceneN = null; director.plateId = null;
@@ -126,7 +143,9 @@ async function boot() {
   requestAnimationFrame(loop);
 
   // ------------------------------------------------------------ 标题页
+  let titleShown = false;
   async function toTitle() {
+    setInGame(false);
     flow.abort();
     director.cleanupTransient();
     director.setPhase('title');
@@ -167,17 +186,23 @@ async function boot() {
     if (story.meta.titleMusic) audio.music(story.meta.titleMusic);
     const run = state.hasSave ? state.run : null;
     const sc = run ? story.sceneOfBeat(run.beat) : null;
-    const choice = await ui.title({
+    const titleP = ui.title({
       logo: assets.ui('title_logo'),
       hook: story.meta.hook || DEFAULT_HOOK,
       save: sc ? `续 · 第${cnNum(sc.n)}场　${sc.title}` : null,
       credit: story.meta.credit || '',
     }, unlock);
+    // 标题页可以点了：第一次带首屏用时（从开始打开页面算起）
+    // 显卡串只在第一次带（用游戏已有的 WebGL 上下文取，不另建）
+    track('title', titleShown ? { again: 1 } : { loadMs: Math.round(performance.now()), gpu: gpuString(stage.renderer.getContext()) });
+    titleShown = true;
+    const choice = await titleP;
     stage.fxs.vignetteOverride = null;
     stage.fxs.bgDimTarget = 1;
     stage.rig.reset();
     await stage.fadeTo(1, 1.0);
     stage.fx.setSet([]);
+    setInGame(true);
     if (choice === 'new' || !run) {
       state.newRun();
       track('start', { resume: false });
@@ -211,6 +236,7 @@ async function boot() {
     toTitle,
     info() { return stage.info(); },
     telemetry: readTelemetry,
+    telemetryDebug,
     waitPhase(name, timeout = 30000) {
       return new Promise((res, rej) => {
         if (director.phase === name) return res(director.phase);
@@ -224,7 +250,8 @@ async function boot() {
   const skipTitle = params.beat || params.auto || params.title === '0';
   if (skipTitle) {
     if (!state.run || params.beat || params.auto) state.newRun();
-    track('start', { debug: true });
+    setInGame(true);
+    track('start', { debug: true, beat: params.beat || null, gpu: gpuString(stage.renderer.getContext()) });
     stage.fxs.fade = 1;
     if (params.presel) {
       [...story.choices.keys()].forEach((id, i) => {
@@ -247,6 +274,7 @@ async function boot() {
 
 boot().catch(e => {
   console.error(LOG, '启动失败', e);
+  try { track('error', { msg: '启动失败：' + ((e && e.message) || String(e)).slice(0, 300), src: 'boot', stack: e && e.stack ? String(e.stack).slice(0, 500) : null }); } catch (err) { /* */ }
   const p = document.createElement('p');
   p.style.cssText = 'position:fixed;left:0;right:0;top:40%;text-align:center;color:#EFE6D4;font-family:serif;letter-spacing:.2em';
   p.textContent = '加载失败，请刷新重试';
