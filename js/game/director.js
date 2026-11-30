@@ -11,8 +11,8 @@
 //   stage.eyes              close / open / blink；首个 beat 以闭眼黑场开始直到第一个 eyes:"open"
 //   clip.with               高潮镜头压在某句配音下播；视频结束后该句（及期间的 cues）的 stage 才生效
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611301229-dd31d9';
-import { track } from './telemetry.js?v=202611301229-dd31d9';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611301848-a3ca6e';
+import { track } from './telemetry.js?v=202611301848-a3ca6e';
 
 const LOG = '[云绮传]';
 const countW = s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));
@@ -237,7 +237,8 @@ export class Director {
   }
 
   // ================================================================ stage
-  /** mode: 'all' | 'visual'（睁眼前预布景）| 'audio'（预布景过的句子开始时补上声音与时间性指令） */
+  /** mode: 'all' | 'visual'（睁眼前预布景）| 'audio'（预布景过的句子开始时补上声音与时间性指令）
+   *        | 'skip'（点按跳屏时补上被跳过的 cue：人物、机位、音乐、环境等状态都生效，一次性音效随被跳过的配音一起略过） */
   applyStage(s, instant, mode = 'all') {
     if (!s) return;
     const st = this.stage, A = this.audio;
@@ -255,7 +256,7 @@ export class Director {
       } else if (s.eyes === 'open') { if (st.fxs.lid > 0.3) { if (this.eyesInstant) Object.assign(st.fxs, { lid: 0, defocus: 0, exposure: 1 }); else st.eyeOpen(true); } }
       else if (s.eyes === 'close') { this.tweens.to(st.fxs, { lid: 1 }, 1.4, ease.inOutSine); this.tweens.to(st.fxs, { defocus: 0.7 }, 1.4); }
       else if (s.eyes === 'blink') st.blink();
-      if (s.sfx) for (const x of [].concat(s.sfx)) { if (typeof x === 'string') A.sfx(x); else if (x && x.id) A.sfx(x.id, x); }
+      if (s.sfx && mode !== 'skip') for (const x of [].concat(s.sfx)) { if (typeof x === 'string') A.sfx(x); else if (x && x.id) A.sfx(x.id, x); }
       if (s.music) A.music(s.music);
       if (s.amb) A.setAmb(s.amb);
     }
@@ -362,30 +363,43 @@ export class Director {
     const W = subs.map(countW), sum = W.reduce((a, b) => a + b, 0);
     const offs = []; let acc = 0;
     for (const w of W) { offs.push(acc); acc += dur * w / sum; }
+    // 屏：一屏 = 从 scr[s] 起到下一屏起点前的若干个 sub，整条显示；时间轴（sub、cue、手势点）不变
+    const scr = this.screensOf(line, subs.length, opts.beforeSub ? opts.beforeSub.k : null);
+    const scrOf = k => { let s = 0; while (s + 1 < scr.length && scr[s + 1] <= k) s++; return s; };
+    const scrEnd = s => (s + 1 < scr.length ? scr[s + 1] : subs.length);
+    const scrText = s => subs.slice(scr[s], scrEnd(s)).join('');
 
     if (!opts.toCard) ui.lineStart({ kind, name, offscreen: kind === 'speech' && !onStage ? (typeof line.offscreen === 'string' ? line.offscreen : '画外') : false });
     const full = line.q ? (line.q[0] || '') + line.text + (line.q[1] || '') : line.text;
     this.state.log({ k: kind, n: name, t: full });
     if (opts.toCard) opts.toCard(full);
     try {
-      for (let k = 0; k < subs.length; k++) {
+      for (let k = 0; k < subs.length;) {
         if (k > 0) {
           if (opts.beforeSub && opts.beforeSub.k === k && !this.advanced) {
-            // 动作手势插在句中：配音停在这一段开头，出手后从这里接着播
+            // 动作手势插在句中（一定是屏起点）：配音停在这一段开头，屏上仍是上一屏的字；出手后从这里接着播
             if (h && !h.ended) h.pause();
             await opts.beforeSub.fn();
             if (h && !h.ended) h.seek(offs[k]);
           }
           for (const c of cues) if (c.sub === k) apply(c.stage, 'all');
         }
-        if (!opts.toCard) ui.sub(subs[k]);
-        this.setPhase('sub', { id: line.id, k });
+        const si = scrOf(k), start = scr[si] === k;
+        // 只有屏起点才换字幕；屏中间的 sub 只触发 cue
+        if (start && !opts.toCard) ui.sub(scrText(si));
+        this.setPhase('sub', { id: line.id, k, scr: si, scrStart: start });
         this.phase = 'line';
         const r = await this.flow.waitOr(dur * W[k] / sum, this.params.auto ? null : this.tapSig);
         if (r === 'signal') {
-          if (k < subs.length - 1) { if (h && !h.ended) h.seek(offs[k + 1]); }
+          // 点按：跳到下一屏起点。被跳过的 sub 上的 cue 按顺序全部生效（人物、机位、音乐状态不能丢）
+          let to = scrEnd(si);
+          const hook = opts.beforeSub && !this.advanced ? opts.beforeSub.k : null;
+          if (hook != null && hook > k && hook < to) { this.warnOnce('skiphook:' + line.id, `字幕：${line.id} 手势点 ${hook} 不在屏起点（已按手势点截断）`); to = hook; }
+          for (let j = k + 1; j < to; j++) for (const c of cues) if (c.sub === j) apply(c.stage, 'skip');
+          if (to < subs.length) { if (h && !h.ended) h.seek(offs[to]); }
           else if (h) h.stop(0.12);
-        }
+          k = to;
+        } else k++;
       }
       // 视频还没放完：等它（可点按跳过）
       if (clipRun && !clipRun.done) await this.race(clipRun.promise);
@@ -403,6 +417,25 @@ export class Director {
       await this.race(new Promise(r => this.tapSig.once(r)));
       ui.nextHint(false);
     }
+  }
+
+  /**
+   * 一句台词的分屏：line.scr = 每屏起点（sub 下标，升序，首个为 0）；没有或不合法时每个 sub 一屏（旧行为）。
+   * 句中手势点必须是屏起点（数据保证；不满足时在手势点处强制分屏并告警）。
+   */
+  screensOf(line, n, hook) {
+    let scr = null;
+    const raw = line.scr;
+    if (Array.isArray(raw) && raw.length && raw[0] === 0 && raw.every((v, i) => Number.isInteger(v) && v >= 0 && v < n && (i === 0 || v > raw[i - 1]))) scr = raw.slice();
+    else {
+      if (raw != null) this.warnOnce('scr:' + line.id, `数据：${line.id} 的 scr 不合法（${JSON.stringify(raw)}），按每段一屏显示`);
+      scr = Array.from({ length: n }, (_, i) => i);
+    }
+    if (Number.isInteger(hook) && hook > 0 && hook < n && !scr.includes(hook)) {
+      this.warnOnce('scrhook:' + line.id, `数据：${line.id} 的手势点 ${hook} 不是屏起点，已在此强制分屏`);
+      scr.push(hook); scr.sort((a, b) => a - b);
+    }
+    return scr;
   }
 
   estimate(text, kind) {

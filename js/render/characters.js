@@ -10,8 +10,8 @@
 // 站位：manifest 的 scale 是相对身高（1 = 最高的男主），以图层底边中点为锚缩放；两人同框时整体退后（×0.8，以视平线为准）、
 //       左右拉开，说话的人到前面（略大、清晰），另一个略退后带一点虚化；底边截断露在画面里时（远景、两人同框）底部柔和渐隐 + 空气透视。
 // 轮廓外一圈极淡的柔和投影（黑 7%），让浅色衣服从亮背景里分出来；身后背景的局部压暗在背景调色里做（见 spots()）。
-import { clamp, ease, hexToRGB } from '../util.js?v=202611301229-dd31d9';
-import { makeVideo, destroyVideo } from '../assets.js?v=202611301229-dd31d9';
+import { clamp, ease, hexToRGB } from '../util.js?v=202611301848-a3ca6e';
+import { makeVideo, destroyVideo } from '../assets.js?v=202611301848-a3ca6e';
 const T = window.YQThree;
 
 const VS = /* glsl */`

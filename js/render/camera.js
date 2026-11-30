@@ -1,13 +1,16 @@
 // 镜头：常驻手持呼吸 + 指令运镜（push/pull/pan/tilt/shake/settle）+ 触摸环顾 + 说话时轻推。
 // 输出的是“2.5D 镜头参数”：look（在底图上的朝向，-1..1）、zoom、roll、手持位移、焦点。
 // 舞台按层深把这些参数换算成每一层的位移与缩放（视差）。
-import { clamp, damp, ease, fbm1, noise1 } from '../util.js?v=202611301229-dd31d9';
+import { clamp, damp, ease, fbm1, noise1 } from '../util.js?v=202611301848-a3ca6e';
 
 export class CameraRig {
   constructor(tweens) {
     this.tw = tweens;
     // 数据驱动的基础机位（由 stage.look 与 cam 指令补间）
     this.base = { lx: 0, ly: 0, zoom: 1 };
+    // 运镜目标：相对运镜（push/pan/tilt）在「目标」上累加，而不是在正在补间的当前值上累加——
+    // 这样上一段运镜没走完就来下一段、或点按跳屏时一次补上好几段 cue，最终机位都和逐段播完一致
+    this.goal = { lx: 0, ly: 0, zoom: 1 };
     // 自动：说话轻推、我说话时前倾
     this.auto = { push: 0 };
     this.autoTarget = 0;
@@ -30,7 +33,8 @@ export class CameraRig {
   /** stage.look：[x, y] -1..1 */
   setLook(look, dur = 1.6) {
     if (!Array.isArray(look)) return;
-    this.tw.to(this.base, { lx: clamp(look[0], -1, 1), ly: clamp(look[1], -1, 1) }, dur, ease.inOutSine);
+    this.goal.lx = clamp(look[0], -1, 1); this.goal.ly = clamp(look[1], -1, 1);
+    this.tw.to(this.base, { lx: this.goal.lx, ly: this.goal.ly }, dur, ease.inOutSine);
   }
 
   /** stage.cam：{ move, amt, dur, focus } */
@@ -38,16 +42,17 @@ export class CameraRig {
     if (!cam || !cam.move) return;
     const amt = cam.amt ?? 0.5;
     const dur = cam.dur ?? 2.4;
-    const b = this.base;
+    const b = this.base, g = this.goal;
+    const go = (props, e = ease.inOutSine) => { Object.assign(g, props); this.tw.to(b, props, dur, e); };
     switch (cam.move) {
-      case 'push': this.tw.to(b, { zoom: clamp(b.zoom + 0.16 * amt, 1, 1.5) }, dur, ease.inOutSine); break;
-      case 'pull': this.tw.to(b, { zoom: clamp(b.zoom - 0.16 * amt, 1, 1.5) }, dur, ease.inOutSine); break;
-      case 'pan_l': this.tw.to(b, { lx: clamp(b.lx - 0.9 * amt, -1, 1) }, dur, ease.inOutSine); break;
-      case 'pan_r': this.tw.to(b, { lx: clamp(b.lx + 0.9 * amt, -1, 1) }, dur, ease.inOutSine); break;
-      case 'tilt_up': this.tw.to(b, { ly: clamp(b.ly + 0.9 * amt, -1, 1) }, dur, ease.inOutSine); break;
-      case 'tilt_down': this.tw.to(b, { ly: clamp(b.ly - 0.9 * amt, -1, 1) }, dur, ease.inOutSine); break;
+      case 'push': go({ zoom: clamp(g.zoom + 0.16 * amt, 1, 1.5) }); break;
+      case 'pull': go({ zoom: clamp(g.zoom - 0.16 * amt, 1, 1.5) }); break;
+      case 'pan_l': go({ lx: clamp(g.lx - 0.9 * amt, -1, 1) }); break;
+      case 'pan_r': go({ lx: clamp(g.lx + 0.9 * amt, -1, 1) }); break;
+      case 'tilt_up': go({ ly: clamp(g.ly + 0.9 * amt, -1, 1) }); break;
+      case 'tilt_down': go({ ly: clamp(g.ly - 0.9 * amt, -1, 1) }); break;
       case 'shake': this.shake(amt, cam.dur ?? 0.7); break;
-      case 'settle': this.tw.to(b, { zoom: 1, lx: 0, ly: 0 }, dur, ease.inOutCubic); break;
+      case 'settle': go({ zoom: 1, lx: 0, ly: 0 }, ease.inOutCubic); break;
       default: console.info('[云绮传] 未知运镜指令：', cam.move);
     }
   }
@@ -58,6 +63,7 @@ export class CameraRig {
   reset() {
     this.tw.kill(this.base);
     Object.assign(this.base, { lx: 0, ly: 0, zoom: 1 });
+    Object.assign(this.goal, { lx: 0, ly: 0, zoom: 1 });
     this.auto.push = 0; this.autoTarget = 0;
     this.drag.x = this.drag.y = 0; this.dragTarget.x = this.dragTarget.y = 0;
     this.shakeAmp = 0;

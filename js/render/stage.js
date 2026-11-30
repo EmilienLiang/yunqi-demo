@@ -1,15 +1,15 @@
 // 舞台：把各层组装进两个场景（背景 / 前景），按镜头参数做分层视差，交给后期合成。
 //   背景场景：底图 → 环境光效（辉光、窗光尘埃）→ 后层粒子
 //   前景场景：角色（含阴影）→ 前层粒子 → 第一人称的手 → 镜中倒影 → 高潮镜头
-import { clamp, damp, ease } from '../util.js?v=202611301229-dd31d9';
-import { Post } from './post.js?v=202611301229-dd31d9';
-import { CameraRig } from './camera.js?v=202611301229-dd31d9';
-import { PlateLayer } from './plate.js?v=202611301229-dd31d9';
-import { FxSystem } from './particles.js?v=202611301229-dd31d9';
-import { CharacterLayer, SHOE_H, SHOE_MARGIN, SHOE_SHIFT_MAX } from './characters.js?v=202611301229-dd31d9';
-import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611301229-dd31d9';
-import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611301229-dd31d9';
-import { VideoBudget } from '../assets.js?v=202611301229-dd31d9';
+import { clamp, damp, ease } from '../util.js?v=202611301848-a3ca6e';
+import { Post } from './post.js?v=202611301848-a3ca6e';
+import { CameraRig } from './camera.js?v=202611301848-a3ca6e';
+import { PlateLayer } from './plate.js?v=202611301848-a3ca6e';
+import { FxSystem } from './particles.js?v=202611301848-a3ca6e';
+import { CharacterLayer, SHOE_H, SHOE_MARGIN, SHOE_SHIFT_MAX } from './characters.js?v=202611301848-a3ca6e';
+import { HandLayer, MirrorLayer, ClipLayer } from './overlays.js?v=202611301848-a3ca6e';
+import { GRADES, getGrade, approachGrade, cloneGrade } from './grades.js?v=202611301848-a3ca6e';
+import { VideoBudget } from '../assets.js?v=202611301848-a3ca6e';
 const T = window.YQThree;
 
 export class Stage {

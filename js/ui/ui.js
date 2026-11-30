@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611301229-dd31d9';
-import { paperTexture, inkTexture } from './textures.js?v=202611301229-dd31d9';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611301848-a3ca6e';
+import { paperTexture, inkTexture } from './textures.js?v=202611301848-a3ca6e';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -25,8 +25,16 @@ function afterPunct(t, i) {                    // 断点前面是标点（或「
 // 没有合适的标点时，尽量断在虚词边上（「的了着」之后、「在把被和……」之前），少把一个词拆成两半。
 // 不用分词词典：只按几条稳妥的规则加罚分——人名与常见称谓不拆（人名取自 story.characters），
 // 数字后不断（「五｜十两」「那｜两块」）、「子们儿么」前不断（「箱｜子」）、叠字与「拍了拍」不断，行首/行尾不留「一个字 + 标点」。
-const SOFT_AFTER = '的了着地得过吧呢吗';
-const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正替朝同';
+// 「得」不算：「问得｜我心里一酸」「笑得｜不用…」是把动词和补语拆开
+const SOFT_AFTER = '的了着地过吧呢吗';
+const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正替朝同只';
+// 能愿动词后面不断（「没人肯｜开的门」「丫头肯｜替我说」），「有/是」后面轻罚（「只有｜小姐」）
+const MODAL = '肯能会要敢想该愿';
+const ADV = '还也都就才又再已正只却便很太更';
+// 限定词 + 数量：「最后｜一片」「这｜一回」「第｜一次」
+const DET_END = '后初头第每这那某哪';
+// 时间词后面不断：「明天｜还来不来」→ 断在时间词前面
+const TIMEW = ['今天', '明天', '昨天', '今日', '明日', '昨日', '今夜', '昨夜', '今晚', '明早', '此刻', '那晚', '当晚', '那天', '这天', '那夜', '这会儿', '眼下'];
 // 介词：后面不断（「替｜我」），优先断在它前面；方位词：前面不断（「摊子｜前」），优先断在它后面；
 // 指示词 + 量词（「那家」「这只」）后面不断。都是罚分，不是硬约束。
 const PREP = '替把被给向朝往从对跟同和与在';
@@ -61,6 +69,12 @@ function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i]
   const g = new Uint8Array(t.length + 1);
   const mark = (list, v) => { for (const w of list) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) for (let i = p + 1; i < p + w.length; i++) g[i] = Math.max(g[i], v); };
   mark(COMMON, 25); mark(SUB_WORDS, 40);
+  // 「A不A」「A没A」「V一V」「V了V」（能不能、来不来、探一探、拍了拍）整体不拆
+  for (let p = 0; p + 2 < t.length; p++) {
+    if (t[p] === t[p + 2] && '不没一了'.includes(t[p + 1]) && HAN.test(t[p])) { g[p + 1] = Math.max(g[p + 1], 40); g[p + 2] = Math.max(g[p + 2], 40); }
+  }
+  // 数词和量词之间（「一｜片」「两｜只」）不拆
+  for (let p = 0; p + 1 < t.length; p++) if (NUM.includes(t[p]) && MEASURE.includes(t[p + 1])) g[p + 1] = Math.max(g[p + 1], 40);
   // 短引语（引号内不超过 12 字）尽量整句放在一行：「那句｜“你得还我人情”」好过「“你得｜还我人情”」
   for (const [o, cl] of [['“', '”'], ['「', '」'], ['『', '』'], ['‘', '’']]) {
     for (let p = t.indexOf(o); p >= 0; p = t.indexOf(o, p + 1)) {
@@ -69,28 +83,45 @@ function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i]
       for (let i = p + 2; i < q; i++) g[i] = Math.max(g[i], 35);
     }
   }
+  // 时间词之后（单独记，不算「词内」）
+  g.post = new Uint8Array(t.length + 1);
+  for (const w of TIMEW) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) g.post[p + w.length] = 15;
   return g;
 }
-function breakCost(t, i, guard) {
+function breakCost(t, i, guard, n = 2) {
   const a = t[i - 1], b = t[i];
   // 「在」后面紧跟「了着过」时是动词的补语（「算在了」），不当介词；字落在常用词里（「随从」「后背」）也不按介词、方位词算
   const prepB = PREP.includes(b) && !'了着过'.includes(t[i + 1] || '') && !guard[i + 1];
   const prepA = (PREP.includes(a) && !'了着过'.includes(b) && !guard[i - 1]) || (a === '了' && PREP.includes(t[i - 2] || ''));   // 「算在了｜一只…头上」也是把介词和宾语拆开
   const locB = LOC.includes(b) && !guard[i + 1], locA = LOC.includes(a) && !guard[i - 1];
-  const soft = (SOFT_AFTER.includes(a) && !prepA) || (SOFT_BEFORE.includes(b) && (!PREP.includes(b) || prepB)) || locA;
-  let c = afterPunct(t, i) ? 0 : soft ? 10 : 20;   // 标点离中间不远时，宁可两行稍不齐也在标点后断
-  c += guard[i];
+  // 「一句｜明天还来不来」「那句｜“…”」：说话的量词后面接的是话的内容，可以断
+  const speechM = '句声'.includes(a) && (NUM + DEM).includes(t[i - 2] || '');
+  // 能愿动词管着后面整个动作（「肯替我说」）：它后面即使接介词也不算好断点
+  const soft = !MODAL.includes(a) && ((SOFT_AFTER.includes(a) && !prepA) || (SOFT_BEFORE.includes(b) && (!PREP.includes(b) || prepB)) || locA || speechM);
+  // 标点离中间不远时，宁可两行稍不齐也在标点后断；三行时句中断点更贵（尽量只留一处句中断）
+  const mid = n >= 3 ? 45 : 20;
+  let c = afterPunct(t, i) ? 0 : soft ? mid - 10 : mid;
+  c += guard[i] + (guard.post ? guard.post[i] : 0);
   if (!afterPunct(t, i) && HAN.test(a) && HAN.test(b)) {
     if (prepA) c += 12;                                         // 介词后面（「替｜我」）
     if (PREP.includes(b) && !prepB) c += 12;                     // 动词与「在了」之间（「算｜在了」）
     if (locB) c += 12;                                           // 方位词前面（「摊子｜前」）
     if (DEM.includes(a) || (DEM.includes(t[i - 2] || '') && MEASURE.includes(a))) c += 12;   // 指示词（+ 量词）后面（「那家｜酒楼」）
+    if (MODAL.includes(a) && !guard[i - 1]) c += 12;            // 能愿动词后面（「肯｜替我说」）
+    if ('有是'.includes(a) && !guard[i - 1]) c += 6;             // 「只有｜小姐」
+    if (a === '得') c += 12;                                     // 「问得｜我心里一酸」
+    if (ADV.includes(a) && !guard[i - 1]) c += 15;               // 副词后面（「还｜来不来」）：副词跟着后面的动词走
+    if (DET_END.includes(a) && NUM.includes(b) && MEASURE.includes(t[i + 1] || '')) c += 20;   // 「最后｜一片」
+    if (MEASURE.includes(a) && NUM.includes(t[i - 2] || '') && !speechM) c += 12;            // 数量词和名词之间（「一片｜碎玉」）
   }
   if (HAN.test(b) && !PUNCT.includes(b)) {
     if (NUM.includes(a)) c += 15;
     if (SUFFIX.includes(b)) c += 15;
-    if (a === b || (a === '了' && t[i - 2] === b)) c += 15;
-    if (HAN.test(a) && !PUNCT.includes(a) && COMPL.includes(b)) c += 8;   // 动词和趋向补语之间（「喊｜出」「穿｜过去」）
+    if (a === b) c += 15;                                        // 叠字（「轻轻」「悄悄」）
+    // 动词和趋向补语之间（「喊｜出的」「穿｜过去」）；「去/来」后面接动词时是「去做某事」，断在它前面没问题，断在它后面不好（「去｜探一探」）
+    const nx = t[i + 1] || '';
+    if (HAN.test(a) && !PUNCT.includes(a) && COMPL.includes(b) && (!HAN.test(nx) || COMPL.includes(nx) || '了着的地得'.includes(nx))) c += 8;
+    if ('去来'.includes(a) && HAN.test(t[i - 2] || '') && !COMPL.includes(t[i - 2] || '') && !guard[i - 1]) c += 8;
     if (HAN.test(a) && !PUNCT.includes(a) && '了着的地得吗呢吧'.includes(b)) c += 15;   // 助词不放行首（「算在｜了」）
   }
   if (i + 1 < t.length && PUNCT.includes(t[i + 1])) c += 12;   // 下一行开头只有一个字就碰到标点（「他，」）
@@ -98,6 +129,23 @@ function breakCost(t, i, guard) {
   if (i >= 2 && PUNCT.includes(t[i - 2]) && !PUNCT.includes(a)) c += 12;   // 上一行末尾标点后只挂一个字
   return c;
 }
+// ---------------------------------------------------------------- 屏尾标点
+// 一屏的结尾只留 ？！……——；句号、逗号、顿号、分号、冒号去掉。结尾是右引号/右括号时符号保留，去掉紧挨在它前后的上述标点。
+// 「…说：」→「…说」；「…站着呢”。」→「…站着呢”」；「“殿下”，」→「“殿下”」；「…走吧。”」→「…走吧”」；「……。」→「……」；「？”」原样。
+// 只处理屏尾，句中（含折行处）的标点不动。右引号/右括号集合与数据校验一致：” ’ 」 』 ） )
+const TAIL_DROP = '。，、；：,;:';
+const TAIL_CLOSE = '”’」』）)';
+export function subTail(text) {
+  let s = String(text).replace(/\s+$/, '');
+  while (s && TAIL_DROP.includes(s[s.length - 1])) s = s.slice(0, -1).replace(/\s+$/, '');
+  if (s && TAIL_CLOSE.includes(s[s.length - 1])) {
+    let body = s.slice(0, -1);
+    while (body && TAIL_DROP.includes(body[body.length - 1])) body = body.slice(0, -1);
+    s = body + s[s.length - 1];
+  }
+  return s;
+}
+
 /** 在 t 里选 n-1 个断点折成 n 行（动态规划求总代价最小）；punctOnly 时只允许断在标点后。排不下返回 null */
 function layoutLines(t, n, maxChars, minLen, guard, punctOnly) {
   const L = t.length, target = L / n, INF = 1e9;
@@ -112,7 +160,7 @@ function layoutLines(t, n, maxChars, minLen, guard, punctOnly) {
       for (let j = Math.max(0, i - maxChars); j <= i - minLen; j++) {
         if (dp[k - 1][j] >= INF) continue;
         const len = i - j;
-        const c = dp[k - 1][j] + (len - target) * (len - target) + (k < n ? breakCost(t, i, guard) : 0);
+        const c = dp[k - 1][j] + (len - target) * (len - target) + (k < n ? breakCost(t, i, guard, n) : 0);
         if (c < dp[k][i]) { dp[k][i] = c; from[k][i] = j; }
       }
     }
@@ -249,13 +297,8 @@ export class UI {
     this.el.shade.classList.add('on');
     this.nextHint(false);
   }
-  /**
-   * 画面字幕的显示文字：逐段出现的字幕去掉行尾句号（只在显示层；数据、分段、cue、配音、回看都不受影响）。
-   * 「…。」→「…」；「…。”」「…。’」（及「。」」「。』」）→ 去掉句号、保留引号。行尾的？！……——、句中标点、行尾冒号都保留。
-   */
-  static subDisplay(text) {
-    return String(text).replace(/。(?=[”’」』]*\s*$)/, '');
-  }
+  /** 画面字幕（一屏）的显示文字：见 subTail。只在显示层；回看、结局卡、配音文本都不受影响 */
+  static subDisplay(text) { return subTail(text); }
   /** 当前字幕框一行能放下的字数（按字幕的字号、字距实测，随画幅与字幕类别缓存） */
   subMaxChars() {
     const host = this.el.subs, w = host.clientWidth;
