@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611302152-dc742a';
-import { paperTexture, inkTexture } from './textures.js?v=202611302152-dc742a';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202612010043-5430c7';
+import { paperTexture, inkTexture } from './textures.js?v=202612010043-5430c7';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -218,6 +218,8 @@ export class UI {
       <div id="glints"></div>
       <div id="subs"><div class="echo-hint"><i class="d"></i><span class="k">回响</span><span class="f"></span></div>
         <div class="sub-tag"></div><div class="sub-text"></div><i class="sub-next"></i></div>
+      <div id="note"><div class="slip"><i class="edge t"><i class="r"></i><b class="mark"></b><i class="r rr"></i></i><div class="body"></div><i class="edge b"><i class="bar"></i></i></div><i class="note-next"></i></div>
+      <div id="caption"><i class="rule"></i><span class="t"></span><i class="rule r"></i></div>
       <div id="prompt"><div class="glyph"></div><div class="verb"></div><div class="hint"></div></div>
       <div id="choices"></div>
       <div id="token-toast"><span class="k">信物</span><i class="line"></i><span class="f"></span></div>
@@ -234,6 +236,8 @@ export class UI {
     this.el = {
       shade: $('.shade-bottom', r), subs: $('#subs', r), tag: $('.sub-tag', r), text: $('.sub-text', r), next: $('.sub-next', r),
       echo: $('.echo-hint', r), echoF: $('.echo-hint .f', r),
+      note: $('#note', r), noteBody: $('#note .body', r), noteBar: $('#note .bar', r), noteNext: $('#note .note-next', r),
+      caption: $('#caption', r), captionT: $('#caption .t', r),
       prompt: $('#prompt', r), glyph: $('#prompt .glyph', r), verb: $('#prompt .verb', r), hint: $('#prompt .hint', r),
       choices: $('#choices', r), toast: $('#token-toast', r), toastF: $('#token-toast .f', r), flash: $('#flash', r),
       seal: $('#seal-btn', r), menu: $('#menu', r), card: $('#card', r), end: $('#endcard', r), sheet: $('#sheet', r),
@@ -335,6 +339,83 @@ export class UI {
   }
   shade(on) { this.el.shade.classList.toggle('on', on); }
   nextHint(on) { this.el.next.classList.toggle('on', on); }
+
+  // ================================================================ 无声旁白：笺
+  // 配音字幕的反色：半透明浅纸、羽化边、上下极细金线、深墨字无描边。位置与字幕区相同，高度随行数。
+  /** 笺一行能放下的字数（按笺的字号、字距与内宽实测；用 offsetWidth，不受出场缩放影响） */
+  noteMaxChars() {
+    const body = this.el.noteBody, w = body.clientWidth;
+    if (!w) return this.noteMax || 17;
+    if (this.noteMaxKey !== w) {
+      const probe = el('span', 'seg');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;animation:none';
+      probe.textContent = '国'.repeat(20);
+      body.appendChild(probe);
+      const adv = probe.offsetWidth / 20 || 17;
+      probe.remove();
+      this.noteMax = Math.max(6, Math.floor((w * 0.98) / adv));
+      this.noteMaxKey = w;
+    }
+    return this.noteMax;
+  }
+  /** 笺出场：配音字幕的字收起（说话人标签只是隐去，句中旁白结束后回来） */
+  noteOpen() {
+    clearTimeout(this.noteTimer);
+    for (const old of this.el.text.querySelectorAll('.seg:not(.out)')) { old.classList.add('out'); setTimeout(() => old.remove(), 260); }
+    this.nextHint(false);
+    this.el.subs.classList.add('noted');
+    this.el.shade.classList.add('on');
+    this.el.note.classList.add('on');
+  }
+  /** 换一屏旁白：笺不动，字交叉淡入淡出；逐行淡入（不打字机） */
+  note(text, { timed = false } = {}) {
+    text = subTail(text);
+    const b = this.el.noteBody, n = this.el.note;
+    const olds = [...b.querySelectorAll('.seg:not(.out)')];
+    for (const old of olds) { old.classList.add('out'); setTimeout(() => old.remove(), 360); }
+    const seg = el('span', 'seg');
+    breakSub(text, this.noteMaxChars()).forEach((ln, i) => { const s = el('span', 'ln', esc(ln)); s.style.setProperty('--i', i); seg.appendChild(s); });
+    if (olds.length) seg.classList.add('x');
+    b.appendChild(seg);
+    const h = seg.offsetHeight;
+    if (!olds.length) { b.classList.add('snap'); b.style.height = h + 'px'; void b.offsetHeight; b.classList.remove('snap'); }
+    else b.style.height = h + 'px';
+    n.classList.toggle('timed', !!timed);
+    this.noteProgress(0);
+  }
+  /** 自动续播时底边金线随计时收短（很淡） */
+  noteProgress(p) {
+    if (!this.el.note.classList.contains('timed')) return;
+    this.el.noteBar.style.transform = `scaleX(${(1 - 0.82 * Math.min(1, Math.max(0, p))).toFixed(4)})`;
+  }
+  /** 这一屏的字立刻显全（出场后很快的一次点按） */
+  noteReveal() { const s = this.el.noteBody.querySelector('.seg:not(.out)'); if (s) s.classList.add('rev'); }
+  noteHint(on) { this.el.noteNext.classList.toggle('on', on); }
+  /** 笺退场（now：立刻收掉，不留残影；用于跳转、回标题） */
+  noteClose(now = false) {
+    const n = this.el.note, b = this.el.noteBody;
+    clearTimeout(this.noteTimer);
+    this.el.subs.classList.remove('noted');
+    this.noteHint(false);
+    const wipe = () => { b.textContent = ''; b.style.height = ''; n.classList.remove('timed'); this.el.noteBar.style.transform = ''; };
+    if (now) { n.classList.add('snap'); n.classList.remove('on'); wipe(); void n.offsetHeight; n.classList.remove('snap'); return; }
+    n.classList.remove('on');
+    this.noteTimer = setTimeout(wipe, 360);
+  }
+
+  // ================================================================ 时间地点小字（场景开头）
+  /** caption(text) 淡入；caption(null) 淡出；caption(null, text) 只在仍显示 text 时淡出 */
+  caption(text, only) {
+    const c = this.el.caption;
+    if (text) {
+      this.el.captionT.textContent = text;
+      c.classList.remove('on'); void c.offsetHeight; c.classList.add('on');
+      this.captionText = text;
+    } else if (only == null || this.captionText === only) {
+      c.classList.remove('on');
+      this.captionText = null;
+    }
+  }
   echo(flag) {
     if (flag) { this.el.echoF.textContent = flag; this.el.echo.classList.add('on'); }
     else this.el.echo.classList.remove('on');
@@ -501,6 +582,7 @@ export class UI {
         if (x.k === 'speech') return `<p><b>${esc(x.n)}</b>${esc(x.t)}</p>`;
         if (x.k === 'self') return `<p><b class="me">我</b>${esc(x.t)}</p>`;
         if (x.k === 'thought') return `<p class="th">${esc(x.t)}</p>`;
+        if (x.k === 'note') return `<p class="note">${esc(x.t)}</p>`;
         return `<p>${esc(x.t)}</p>`;
       }).join('') + '</div>' : '<div class="log"><p class="empty">还没有可回看的话</p></div>';
     } else if (kind === 'vol') {
@@ -634,15 +716,15 @@ export class UI {
 
   // ================================================================ 标题页
   /** onGesture 在点按事件的同步调用栈里执行（解锁音频/视频必须如此） */
-  title({ logo, hook, save, credit }, onGesture) {
+  title({ logo, hook, caption, save, credit }, onGesture) {
     const T = this.el.title;
-    // 封面引文：竖排，一句一列，自右向左逐列展开
+    // 封面引文：竖排，一句一列，自右向左逐列展开；caption（时间地点）是引文右侧最先读到的一列小字
     const cols = (hook || '').match(/[^。！？]+[。！？]?/g) || [];
     T.className = '';
     T.innerHTML = `<div class="veil"></div>
       ${logo ? `<img class="logo" src="${esc(logo)}" alt="云绮传">` : '<div class="logo text">云绮传</div>'}
       <span class="seal-mark">绮</span>
-      <div class="hook">${cols.map((l, i) => `<p style="transition-delay:${(0.5 + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
+      <div class="hook">${caption ? `<p class="cap" aria-label="${esc(caption)}">${caption.split(/\s*[·・•]\s*/).map(esc).join('<i class="d"></i>')}</p>` : ''}${cols.map((l, i) => `<p style="transition-delay:${(0.5 + (caption ? 0.4 : 0) + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
       <div class="enter"><i class="ink"></i>${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">${save ? '点按继续' : '点按进入'}</div></div>
       ${save ? '<button class="restart" data-a="new">从头开始</button>' : ''}
       ${credit ? `<div class="credit">${esc(credit)}</div>` : ''}`;

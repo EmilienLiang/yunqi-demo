@@ -4,9 +4,9 @@
 //     ├ 人声总线 ← 配音（narr/thought 干声贴耳；self/speech 送房间混响）
 //     ├ 音效总线 ← 合成音效 + 环境声（环境声在选择时压低）
 //     └ 混响回路 ← 程序生成的房间脉冲响应
-import { SFX, resolveSfx } from './sfx.js?v=202611302152-dc742a';
-import { watchMedia, fetchRetry } from '../assets.js?v=202611302152-dc742a';
-import { AMBIENCE, resolveAmb } from './ambience.js?v=202611302152-dc742a';
+import { SFX, resolveSfx } from './sfx.js?v=202612010043-5430c7';
+import { watchMedia, fetchRetry } from '../assets.js?v=202612010043-5430c7';
+import { AMBIENCE, resolveAmb } from './ambience.js?v=202612010043-5430c7';
 
 const LOG = '[云绮传]';
 
@@ -193,15 +193,36 @@ export class AudioEngine {
       h.src = s; h.offset = off; h.startedAt = c.currentTime;
       s.start(0, Math.max(0, Math.min(buf.duration - 0.01, off)));
     };
-    h.seek = (t) => { const old = h.src; h.src = null; try { old && old.stop(); } catch (e) { /* */ } start(t); };
-    h.pause = () => { const old = h.src; h.src = null; try { old && old.stop(); } catch (e) { /* */ } };
+    // 句中停顿（动作手势、无声旁白）：fade>0 时暂停与恢复各做一段很短的线性淡出/淡入，避免咔哒声
+    const base = out.gain.value;
+    let fading = null;            // 正在淡出、稍后才停的旧音源
+    const hush = () => { try { fading && fading.stop(); } catch (e) { /* */ } fading = null; };
+    h.seek = (t, fade = 0) => {
+      const old = h.src; h.src = null; try { old && old.stop(); } catch (e) { /* */ }
+      hush();
+      const now = c.currentTime, g = out.gain;
+      g.cancelScheduledValues(now);
+      if (fade > 0) { g.setValueAtTime(0, now); g.linearRampToValueAtTime(base, now + fade); }
+      else g.setValueAtTime(base, now);
+      start(t);
+    };
+    h.pause = (fade = 0) => {
+      const old = h.src; h.src = null;
+      if (!old) return;
+      if (fade > 0) {
+        const now = c.currentTime, g = out.gain;
+        g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + fade);
+        hush(); fading = old;
+        try { old.stop(now + fade + 0.01); } catch (e) { /* */ }
+      } else { try { old.stop(); } catch (e) { /* */ } }
+    };
     h.stop = (fade = 0.12) => {
       if (h.ended) return;
       h.ended = true;
       const t = c.currentTime;
       out.gain.setTargetAtTime(0, t, fade / 3);
       const s = h.src; h.src = null;
-      setTimeout(() => { try { s && s.stop(); } catch (e) { /* */ } out.disconnect(); }, fade * 1000 + 80);
+      setTimeout(() => { try { s && s.stop(); } catch (e) { /* */ } hush(); out.disconnect(); }, fade * 1000 + 80);
       resolveDone(); this.voiceEnd(h);
     };
     start(offset);

@@ -161,6 +161,7 @@ function flush(leaving) {
 // ---------------------------------------------------------------- 记一条
 export function track(name, data = {}) {
   try {
+    if (name === 'finish') finished = true;
     const ev = flat(Object.assign({ t: Date.now(), uid: T.uid, sid: T.sid, seq: T.seq++, ch: T.ch || null, visit: T.visit || 1, build: W.YQ_BUILD || null, e: name }, data));
     if (T.dbg) ev.dbg = 1;
     const l = getLog();
@@ -215,13 +216,14 @@ export function setInGame(v) { try { play.inGame = !!v; syncPlay(); } catch (e) 
 // ---------------------------------------------------------------- 与游戏的连接
 let G = { status: () => ({}), auto: () => null, sound: () => ({}) };
 let PCT = {};
+let finished = false;   // 已到结局：之后的 hb / leave 进度记 100（进入下一个 beat 时清掉，例如重玩）
 export function bindGame(g) { G = Object.assign(G, g || {}); }
 export function setProgress(table) { PCT = table || {}; }
 export function pctOf(beat) { const v = PCT[beat]; return v == null ? null : v; }
 function status() {
   let s = {};
   try { s = G.status() || {}; } catch (e) { /* */ }
-  const o = { beat: s.beat || null, line: s.line || null, phase: s.phase || null, pct: pctOf(s.beat), playSec: playSec() };
+  const o = { beat: s.beat || null, line: s.line || null, phase: s.phase || null, pct: finished ? 100 : pctOf(s.beat), playSec: playSec() };
   // 被服务端拒收而丢掉的条数（自上次报过以后），为 0 不带
   if (T.dropped) { o.dropped = T.dropped; T.dropped = 0; }
   return o;
@@ -231,6 +233,7 @@ function status() {
 let cur = null;
 export function beatEnter(id, scene) {
   try {
+    finished = false;
     syncPlay();
     const ps = play.acc / 1000;
     let auto = null, snd = {};
@@ -254,7 +257,8 @@ export function beatEnter(id, scene) {
 export function onPhase(ev) {
   try {
     if (!cur || !ev) return;
-    if (ev.phase === 'sub' && ev.scrStart !== false) cur.screens++;
+    // 一屏：配音字幕的屏起点，或一屏无声旁白（点按旁白翻屏不算 skip）
+    if ((ev.phase === 'sub' && ev.scrStart !== false) || ev.phase === 'note') cur.screens++;
     else if (ev.phase === 'advance') cur.advT = now();
     else if (ev.phase === 'advanced' && cur.advT) { cur.advMs = Math.round(now() - cur.advT); cur.advT = 0; }
   } catch (e) { /* */ }

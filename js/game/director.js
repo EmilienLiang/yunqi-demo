@@ -11,11 +11,22 @@
 //   stage.eyes              close / open / blink；首个 beat 以闭眼黑场开始直到第一个 eyes:"open"
 //   clip.with               高潮镜头压在某句配音下播；视频结束后该句（及期间的 cues）的 stage 才生效
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202611302152-dc742a';
-import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202611302152-dc742a';
+//   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
+//   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202612010043-5430c7';
+import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202612010043-5430c7';
 
 const LOG = '[云绮传]';
-const countW = s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));
+/**
+ * 无声旁白（line.notes）的节奏，单位秒，按游戏时间计（?speed 会等比缩短）：
+ *   每屏停留 = base + perChar × 字数（汉字与字母数字，不算标点），不少于 min；
+ *   guard：一屏出现后这段时间内的点按只把字立刻显全、不翻屏（防连点把旁白点过去）；
+ *   voFade：配音在旁白处暂停/恢复时的淡出/淡入；caption：场景时间地点小字的停留。
+ */
+export const NOTE_TIME = { base: 1.0, perChar: 0.16, min: 2.6, guard: 0.35, voFade: 0.04, caption: 3.2 };
+const noteChars = s => (String(s).match(/[㐀-鿿A-Za-z0-9]/g) || []).length;
+export const noteDuration = row => Math.max(NOTE_TIME.min, NOTE_TIME.base + NOTE_TIME.perChar * noteChars(row));
+const countW =s => Math.max(1, (s.match(/[㐀-鿿]/g) || []).length + (s.replace(/[㐀-鿿\s]/g, '').length * 0.4));
 const hasEyesOpen = beat => {
   const chk = l => (l.stage && l.stage.eyes === 'open') || (l.cues || []).some(c => c.stage && c.stage.eyes === 'open');
   return (beat.steps || []).some(s => s.t === 'line' && chk(s));
@@ -78,6 +89,8 @@ export class Director {
   cleanupTransient() {
     this.audio.stopVoices(0.15);
     this.ui.clearSubs();
+    this.ui.noteClose(true);
+    this.ui.caption(null);
     this.ui.echo(null);
     this.ui.clearGlints();
     if (this.promptCtrl) { this.promptCtrl.hide(); this.promptCtrl = null; }
@@ -203,6 +216,9 @@ export class Director {
       if (st.fxs.fade > 0.01) await this.race(st.fadeTo(0, 0.6));
     }
 
+    // 时间地点小字：画面上方淡入，停一会儿淡出；不阻塞后面的台词
+    if (typeof beat.caption === 'string' && beat.caption.trim()) this.showCaption(beat.caption.trim());
+
     // 步骤（advance.at 可以把动作手势插在中间）
     const steps = beat.steps || [];
     const adv = beat.advance || null;
@@ -222,6 +238,12 @@ export class Director {
     else await this.wait(0.6);
     this.ui.clearGlints();
     return this.chosenNext || beat.next || null;
+  }
+
+  showCaption(text) {
+    this.ui.caption(text);
+    // 游戏时钟计时（暂停菜单时停住）；被打断（跳转/回标题）时 cleanupTransient 已经收掉
+    this.wait(NOTE_TIME.caption).then(() => this.ui.caption(null, text), () => {});
   }
 
   pendingClipFor(beat) {
@@ -337,6 +359,15 @@ export class Director {
       deferred.length = 0;
     });
 
+    // 无声旁白：k → 若干屏。结局卡上逐句显示的台词不带旁白
+    const notesAt = opts.toCard ? new Map() : this.notesOf(line, subs.length);
+    if (opts.toCard && line.notes) this.warnOnce('notescard:' + line.id, `数据：${line.id} 在结局卡上显示，notes 不显示`);
+    // 第 0 段前的旁白：这句的人物与机位已经布好，旁白读完再起配音
+    if (notesAt.has(0)) {
+      ui.clearSubs();
+      await this.playNotes(notesAt.get(0), { id: line.id, k: 0 });
+    }
+
     const kind = line.kind || 'narr';
     const who = line.who;
     let onStage = false, name = '';
@@ -347,7 +378,8 @@ export class Director {
       if (!(this.cast && this.cast.has(who)) && !line.offscreen && !(clipRun && !clipRun.done))
         this.warnOnce('who:' + line.id, `数据：${line.id} 说话的 ${who} 不在场且未标 offscreen（按画外处理）`);
     }
-    if (kind === 'speech' && onStage) {
+    const speaking = kind === 'speech' && onStage;
+    if (speaking) {
       if (this.focusMode !== 'bg') st.chars.setFocus(who, 'char');
       st.chars.speak(who);
       st.rig.setAutoPush(0.045);
@@ -369,23 +401,39 @@ export class Director {
     const offs = []; let acc = 0;
     for (const w of W) { offs.push(acc); acc += dur * w / sum; }
     // 屏：一屏 = 从 scr[s] 起到下一屏起点前的若干个 sub，整条显示；时间轴（sub、cue、手势点）不变
-    const scr = this.screensOf(line, subs.length, opts.beforeSub ? opts.beforeSub.k : null);
+    const hookK = opts.beforeSub ? opts.beforeSub.k : null;
+    const scr = this.screensOf(line, subs.length, hookK, [...notesAt.keys()]);
     const scrOf = k => { let s = 0; while (s + 1 < scr.length && scr[s + 1] <= k) s++; return s; };
     const scrEnd = s => (s + 1 < scr.length ? scr[s + 1] : subs.length);
     const scrText = s => subs.slice(scr[s], scrEnd(s)).join('');
+    // 句中停顿点：无声旁白、动作手势（点按跳屏落到这里时配音先停住，不要先接着播一下）
+    const holdAt = k => notesAt.has(k) || (hookK === k && !this.advanced);
 
     if (!opts.toCard) ui.lineStart({ kind, name, offscreen: kind === 'speech' && !onStage ? (typeof line.offscreen === 'string' ? line.offscreen : '画外') : false });
     const full = line.q ? (line.q[0] || '') + line.text + (line.q[1] || '') : line.text;
-    this.state.log({ k: kind, n: name, t: full });
+    // 回看：句中夹着旁白时，台词按旁白位置拆成几段，和旁白按上屏顺序交替记
+    const cuts = [...notesAt.keys()].filter(k => k > 0 && k < subs.length).sort((a, b) => a - b);
+    const logPart = a => {
+      const b = cuts.find(c => c > a) ?? subs.length;
+      let t = subs.slice(a, b).join('');
+      if (a === 0 && line.q) t = (line.q[0] || '') + t;
+      if (b === subs.length && line.q) t += line.q[1] || '';
+      this.state.log({ k: kind, n: name, t });
+    };
+    if (cuts.length) logPart(0); else this.state.log({ k: kind, n: name, t: full });
     if (opts.toCard) opts.toCard(full);
     try {
       for (let k = 0; k < subs.length;) {
         if (k > 0) {
-          if (opts.beforeSub && opts.beforeSub.k === k && !this.advanced) {
-            // 动作手势插在句中（一定是屏起点）：配音停在这一段开头，屏上仍是上一屏的字；出手后从这里接着播
-            if (h && !h.ended) h.pause();
-            await opts.beforeSub.fn();
-            if (h && !h.ended) h.seek(offs[k]);
+          const nk = notesAt.get(k);
+          const hk = hookK === k && !this.advanced;
+          if (nk || hk) {
+            // 配音停在这一段开头（淡出几十毫秒）。先无声旁白，再动作手势（手势时屏上仍是上一屏的字；有旁白时字已收起）
+            if (h && !h.ended) h.pause(NOTE_TIME.voFade);
+            if (nk) { await this.playNotes(nk, { id: line.id, k }); logPart(k); }
+            if (hk) await opts.beforeSub.fn();
+            if (h && !h.ended) { h.seek(offs[k], NOTE_TIME.voFade); if (nk) A.duck(true); }
+            if (nk && speaking) st.chars.speak(who);
           }
           for (const c of cues) if (c.sub === k) apply(c.stage, 'all');
         }
@@ -402,7 +450,8 @@ export class Director {
           const hook = opts.beforeSub && !this.advanced ? opts.beforeSub.k : null;
           if (hook != null && hook > k && hook < to) { this.warnOnce('skiphook:' + line.id, `字幕：${line.id} 手势点 ${hook} 不在屏起点（已按手势点截断）`); to = hook; }
           for (let j = k + 1; j < to; j++) for (const c of cues) if (c.sub === j) apply(c.stage, 'skip');
-          if (to < subs.length) { if (h && !h.ended) h.seek(offs[to]); }
+          // 下一屏起点挂着旁白或手势：停在那里（循环开头处理），不跳过
+          if (to < subs.length) { if (h && !h.ended) { if (holdAt(to)) h.pause(NOTE_TIME.voFade); else h.seek(offs[to]); } }
           else if (h) h.stop(0.12);
           k = to;
         } else k++;
@@ -412,9 +461,15 @@ export class Director {
     } finally {
       if (h && !h.ended) h.stop(0.15);
     }
-    if (kind === 'speech' && onStage) { st.chars.speak(null); st.rig.setAutoPush(0); }
+    if (speaking) { st.chars.speak(null); st.rig.setAutoPush(0); }
     if (kind === 'self') st.rig.setAutoPush(0);
     if (opts.echoFlag && !opts.keepEcho) ui.echo(null);
+    // 配音之后的旁白：配音的字收起，旁白读完直接进下一步（旁白自己已经等过读者，不再加句间停顿）
+    if (notesAt.has(subs.length)) {
+      ui.clearSubs();
+      await this.playNotes(notesAt.get(subs.length), { id: line.id, k: subs.length });
+      return;
+    }
     // 句间
     if (this.params.auto) await this.wait(0.2);
     else if (this.auto) await this.flow.waitOr(0.38, this.tapSig);
@@ -429,7 +484,7 @@ export class Director {
    * 一句台词的分屏：line.scr = 每屏起点（sub 下标，升序，首个为 0）；没有或不合法时每个 sub 一屏（旧行为）。
    * 句中手势点必须是屏起点（数据保证；不满足时在手势点处强制分屏并告警）。
    */
-  screensOf(line, n, hook) {
+  screensOf(line, n, hook, notePts = []) {
     let scr = null;
     const raw = line.scr;
     if (Array.isArray(raw) && raw.length && raw[0] === 0 && raw.every((v, i) => Number.isInteger(v) && v >= 0 && v < n && (i === 0 || v > raw[i - 1]))) scr = raw.slice();
@@ -439,9 +494,79 @@ export class Director {
     }
     if (Number.isInteger(hook) && hook > 0 && hook < n && !scr.includes(hook)) {
       this.warnOnce('scrhook:' + line.id, `数据：${line.id} 的手势点 ${hook} 不是屏起点，已在此强制分屏`);
-      scr.push(hook); scr.sort((a, b) => a - b);
+      scr.push(hook);
     }
+    for (const k of notePts) {
+      if (k > 0 && k < n && !scr.includes(k)) {
+        this.warnOnce('scrnote:' + line.id + ':' + k, `数据：${line.id} 的无声旁白位置 ${k} 不是屏起点，已在此强制分屏`);
+        scr.push(k);
+      }
+    }
+    scr.sort((a, b) => a - b);
     return scr;
+  }
+
+  /** line.notes → Map(k → [一屏一行的文字])。k 为 0..段数 的整数；同一位置的多条按数据顺序合并 */
+  notesOf(line, n) {
+    const m = new Map(), raw = line.notes;
+    if (raw == null) return m;
+    if (!Array.isArray(raw)) { this.warnOnce('notes:' + line.id, `数据：${line.id} 的 notes 不是数组（已忽略）`); return m; }
+    for (const e of raw) {
+      const k = e && e.sub;
+      const rows = e && Array.isArray(e.rows) ? e.rows.filter(r => typeof r === 'string' && r.trim()).map(r => r.trim()) : [];
+      if (!Number.isInteger(k) || k < 0 || k > n || !rows.length) {
+        this.warnOnce('notes:' + line.id + ':' + JSON.stringify(e).slice(0, 40), `数据：${line.id} 有一条 notes 不合法（sub=${e && e.sub}，段数 ${n}），已忽略`);
+        continue;
+      }
+      m.set(k, [...(m.get(k) || []), ...rows]);
+    }
+    return m;
+  }
+
+  /**
+   * 无声旁白：用字幕区的「笺」逐屏显示（不配音）。配音的暂停/恢复由调用方负责。
+   * 自动续播（默认）：每屏停 noteDuration 秒，点按立刻下一屏；关掉自动续播：等点按，显示「继续」呼吸点；
+   * ?auto 调试：不等点按（时长随 ?speed 缩短）。每屏出现后 NOTE_TIME.guard 内的点按只把字显全。
+   * 点按旁白不算「跳过」；每屏算一屏（埋点 screens）；回看里按顺序记、不带说话人。
+   */
+  async playNotes(rows, ctx) {
+    const ui = this.ui, st = this.stage;
+    st.chars.speak(null);
+    this.audio.duck(false);          // 没有人声：音乐放回接近正常（恢复配音时调用方再压下去）
+    ui.noteOpen();
+    let el = 0, dur = 1;
+    const tick = dt => { el += dt; ui.noteProgress(el / dur); };
+    this.ticks.add(tick);
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        dur = noteDuration(row); el = 0;
+        const timed = !!this.params.auto || this.auto;
+        ui.note(row, { timed });
+        this.state.log({ k: 'note', t: row });
+        this.setPhase('note', { id: ctx.id, k: ctx.k, i, n: rows.length });
+        if (this.params.auto) { await this.wait(dur); continue; }
+        let revealed = false;
+        for (;;) {
+          let r;
+          if (this.auto) r = await this.flow.waitOr(Math.max(0.05, dur - el), this.tapSig);
+          else {
+            ui.noteHint(true);
+            r = await this.race(new Promise(res => this.tapSig.once(() => res('signal'))));
+          }
+          if (r !== 'signal') break;
+          if (el < NOTE_TIME.guard && !revealed) { revealed = true; ui.noteReveal(); continue; }
+          break;
+        }
+        ui.noteHint(false);
+      }
+    } finally {
+      this.ticks.delete(tick);
+      ui.noteHint(false);
+      ui.noteClose();
+      // 正常读完回到台词阶段；被打断（回标题/跳转）时阶段已经由别处改掉，不能盖回去
+      if (this.phase === 'note') this.phase = 'line';
+    }
   }
 
   estimate(text, kind) {

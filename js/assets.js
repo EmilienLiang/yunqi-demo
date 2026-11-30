@@ -1,11 +1,11 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild } from './data.js?v=202611302152-dc742a';
-import { assetFail } from './game/telemetry.js?v=202611302152-dc742a';
+import { withBuild } from './data.js?v=202612010043-5430c7';
+import { assetFail } from './game/telemetry.js?v=202612010043-5430c7';
 const LOG = '[云绮传]';
 
 // 下载重试（贴图、配音在这里；JSON 在 data.js；共用 net.js 的间隔与超时）
-import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202611302152-dc742a';
+import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202612010043-5430c7';
 export { fetchRetry };
 
 /**

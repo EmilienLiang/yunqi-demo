@@ -63,9 +63,58 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #subs.thought .sub-text { color: rgba(246, 239, 226, .78); font-size: calc(var(--u) * 16.5); letter-spacing: .09em; }
 #subs.thought .sub-text .seg { animation-duration: .7s; }
 #subs.narr .sub-text { color: #f3ebdd; }
-.sub-next { position: relative; display: block; width: calc(var(--u) * 6); height: calc(var(--u) * 6); margin-top: calc(var(--u) * 6); border-radius: 50%; background: var(--gold); opacity: 0; box-shadow: 0 0 10px var(--gold); }
+.sub-next, .note-next { position: relative; display: block; width: calc(var(--u) * 6); height: calc(var(--u) * 6); margin-top: calc(var(--u) * 6); border-radius: 50%; background: var(--gold); opacity: 0; box-shadow: 0 0 10px var(--gold); }
 .sub-next.on { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 0%, 100% { opacity: .15; transform: scale(.8); } 50% { opacity: .9; transform: scale(1); } }
+/* 无声旁白在屏上时，配音字幕整块隐去（说话人标签在句中旁白结束后回来） */
+#subs { transition: opacity .24s var(--ease-soft); }
+#subs.noted { opacity: 0; }
+
+/* ------------------------------------------------------------------ 无声旁白：笺 */
+/* 配音字幕的反色：半透明浅纸（--paper-img 底纹）、四边羽化、上下极细金线（上线正中一粒朱砂菱）、深墨字不描边。
+   位置、宽度与字幕区相当，高度随行数；出场淡入并微微展开，换屏时笺不动、字交叉淡变，逐行淡入。 */
+#note { left: 5.5%; right: 5.5%; bottom: calc(14.5% + var(--safe-b)); pointer-events: none; display: flex; flex-direction: column; align-items: center;
+  opacity: 0; transform: translateY(calc(var(--u) * 4)) scale(.965); transition: opacity .22s var(--ease-soft), transform .24s var(--ease-soft); }
+#note.on { opacity: 1; transform: none; transition: opacity .3s var(--ease-out), transform .36s var(--ease-out); }
+#note.snap, #note.snap * { transition: none !important; }
+#note .slip { position: relative; width: 100%; padding: calc(var(--u) * 17) calc(var(--u) * 20) calc(var(--u) * 16); color: #2b1d15;
+  filter: drop-shadow(0 calc(var(--u) * 3) calc(var(--u) * 10) rgba(0, 0, 0, .3)); }
+#note .slip::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--paper) var(--paper-img) center / cover; opacity: .9;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent), linear-gradient(to bottom, transparent, #000 17%, #000 83%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent), linear-gradient(to bottom, transparent, #000 17%, #000 83%, transparent);
+  mask-composite: intersect; }
+#note .edge { position: absolute; left: 50%; width: 68%; height: 1px; transform: translateX(-50%); display: flex; align-items: center; }
+#note .edge.t { top: calc(var(--u) * 7); gap: calc(var(--u) * 7); }
+#note .edge.b { bottom: calc(var(--u) * 7); }
+#note .edge .r { flex: 1; height: 1px; background: linear-gradient(90deg, rgba(158, 116, 46, 0), rgba(158, 116, 46, .78)); }
+#note .edge .rr { transform: scaleX(-1); }
+#note .edge .mark { flex: none; width: calc(var(--u) * 4.5); height: calc(var(--u) * 4.5); background: var(--cinnabar); transform: rotate(45deg); opacity: .88; }
+#note .edge .bar { display: block; width: 100%; height: 1px; transform-origin: 50% 50%;
+  background: linear-gradient(90deg, rgba(158, 116, 46, 0), rgba(158, 116, 46, .7) 28%, rgba(158, 116, 46, .7) 72%, rgba(158, 116, 46, 0)); }
+@media (max-resolution: 1.5dppx) { #note .edge .r, #note .edge .bar { height: 1.5px; } }
+#note .body { position: relative; font-size: calc(var(--u) * 15); line-height: 1.82; letter-spacing: .05em; text-indent: .05em; text-align: center; transition: height .3s var(--ease-out); }
+#note .body.snap { transition: none; }
+#note .seg { display: block; }
+#note .seg.out { position: absolute; left: 0; right: 0; top: 0; animation: noteOut .26s var(--ease-soft) both; }
+#note .ln { display: block; white-space: nowrap; animation: noteLn .5s var(--ease-out) both; animation-delay: calc(.1s + var(--i, 0) * .17s); }
+#note .seg.x .ln { animation-delay: calc(.18s + var(--i, 0) * .17s); }
+#note .seg.rev .ln { animation: none; }
+@keyframes noteLn { from { opacity: 0; transform: translateY(calc(var(--u) * 3)); filter: blur(1.5px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes noteOut { to { opacity: 0; filter: blur(1.5px); } }
+#note .note-next.on { animation: breathe 1.6s ease-in-out .45s infinite; }
+
+/* ------------------------------------------------------------------ 场景开头的时间地点小字（与说话人标签同一族：小号金字、宽字距、两侧细金线） */
+#caption { left: 0; right: 0; top: calc(var(--safe-t) + 7.6%); display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 10); pointer-events: none;
+  font-size: calc(var(--u) * 11.5); letter-spacing: .4em; color: #e6c888; opacity: 0; transform: translateY(calc(var(--u) * -3));
+  transition: opacity 1.2s var(--ease-soft), transform 1.4s var(--ease-soft); }
+#caption.on { opacity: 1; transform: none; transition: opacity 1s var(--ease-out) .15s, transform 1.4s var(--ease-out) .15s; }
+#caption .t { white-space: nowrap; margin-right: -.4em;
+  text-shadow: .8px 0 0 rgba(30, 20, 12, .85), -.8px 0 0 rgba(30, 20, 12, .85), 0 .8px 0 rgba(30, 20, 12, .85), 0 -.8px 0 rgba(30, 20, 12, .85), 0 1px 5px rgba(0, 0, 0, .6), 0 0 12px rgba(0, 0, 0, .35); }
+#caption .rule { width: calc(var(--u) * 30); height: 1px; background: linear-gradient(90deg, rgba(227, 194, 126, 0), rgba(227, 194, 126, .85));
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .75)) drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); }
+@media (max-resolution: 1.5dppx) { #caption .rule { height: 1.5px; } }
+#caption .rule.r { transform: scaleX(-1); }
 
 /* 回响提示：信物名在字幕上方淡入 */
 .echo-hint { display: flex; align-items: center; gap: calc(var(--u) * 8); margin-bottom: calc(var(--u) * 12); font-size: calc(var(--u) * 13.5); letter-spacing: .22em; color: var(--gold);
@@ -195,6 +244,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .log b { display: block; font-weight: 400; font-size: calc(var(--u) * 11.5); letter-spacing: .3em; color: var(--gold); margin-bottom: calc(var(--u) * 2); }
 .log b.me { color: #d9786f; }
 .log p.th { color: rgba(246, 239, 226, .62); }
+/* 无声旁白：不带说话人，纸色小一号，行首一粒朱砂菱（与屏上的笺呼应） */
+.log p.note { position: relative; padding-left: calc(var(--u) * 15); font-size: calc(var(--u) * 14); letter-spacing: .06em; color: rgba(233, 216, 182, .74); }
+.log p.note::before { content: ""; position: absolute; left: calc(var(--u) * 2); top: calc(.9em - var(--u) * 2); width: calc(var(--u) * 4); height: calc(var(--u) * 4); background: var(--cinnabar); transform: rotate(45deg); opacity: .85; }
 .log p.pick { color: var(--gold); font-size: calc(var(--u) * 13.5); border-left: 2px solid var(--cinnabar); padding-left: calc(var(--u) * 10); }
 .log .empty { color: rgba(246, 239, 226, .5); text-align: center; margin-top: 30%; letter-spacing: .3em; }
 .vol label { display: block; margin: calc(var(--u) * 6) 0 calc(var(--u) * 26); font-size: calc(var(--u) * 14); letter-spacing: .3em; color: var(--paper); }
@@ -296,7 +348,12 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 /* 封面引文：竖排，自右向左一句一列，放在左侧暗墙上（避开右侧标题字与中部灯、下部凤纹红绸）；逐列展开 */
 #title .hook { position: absolute; left: 7.5%; top: 12.5%; display: flex; flex-direction: row-reverse; align-items: flex-start; gap: calc(var(--u) * 9); }
 #title .hook p { margin: 0; writing-mode: vertical-rl; text-orientation: upright; font-size: calc(var(--u) * 13); letter-spacing: .14em; line-height: 1.5; color: rgba(246, 239, 226, .88); text-shadow: 0 1px 6px rgba(0, 0, 0, .9), 0 0 14px rgba(0, 0, 0, .55); clip-path: inset(0 0 100% 0); transition: clip-path 2.2s var(--ease-io); }
-#title .hook p:first-child { color: var(--paper); }
+#title .hook p:first-child, #title .hook p.cap + p { color: var(--paper); }
+/* 封面题签（时间地点）：引文右侧最先读到的一列小金字，比引文低一格起，先于引文展开 */
+#title .hook p.cap { font-size: calc(var(--u) * 10.5); letter-spacing: .3em; line-height: 1; margin: calc(var(--u) * 13) calc(var(--u) * 5) 0 calc(var(--u) * 3); color: #E8D3A2; transition-delay: .25s;
+  text-shadow: 0 0 2px rgba(0, 0, 0, .9), 0 1px 5px rgba(0, 0, 0, .85), 0 0 12px rgba(0, 0, 0, .55); }
+/* 竖排里的间隔点：一粒小金点（字符「·」竖排时偏位、连同空格会拉出大空当） */
+#title .hook p.cap .d { display: inline-block; width: calc(var(--u) * 3); height: calc(var(--u) * 3); margin: calc(var(--u) * 6) 0 calc(var(--u) * 9); border-radius: 50%; background: #E8D3A2; vertical-align: middle; box-shadow: 0 0 3px rgba(0, 0, 0, .8); }
 #title.on .hook p { clip-path: inset(0 0 0 0); }
 /* 封面底部：底图在 87%–96% 高处有一支金簪（花头在横向 37%–58%），其上是带金线的红绸。
    操作提示整体上移到红绸下缘与簪头之间，背后垫一团柔和的墨色晕（椭圆径向渐变，边缘完全淡出，看不出边界），
