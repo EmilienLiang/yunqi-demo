@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202611300549-abab0f';
-import { paperTexture, inkTexture } from './textures.js?v=202611300549-abab0f';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202611301229-dd31d9';
+import { paperTexture, inkTexture } from './textures.js?v=202611301229-dd31d9';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -26,7 +26,13 @@ function afterPunct(t, i) {                    // 断点前面是标点（或「
 // 不用分词词典：只按几条稳妥的规则加罚分——人名与常见称谓不拆（人名取自 story.characters），
 // 数字后不断（「五｜十两」「那｜两块」）、「子们儿么」前不断（「箱｜子」）、叠字与「拍了拍」不断，行首/行尾不留「一个字 + 标点」。
 const SOFT_AFTER = '的了着地得过吧呢吗';
-const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正';
+const SOFT_BEFORE = '在把被和与就都也还又从往向对给让叫跟却才便再已正替朝同';
+// 介词：后面不断（「替｜我」），优先断在它前面；方位词：前面不断（「摊子｜前」），优先断在它后面；
+// 指示词 + 量词（「那家」「这只」）后面不断。都是罚分，不是硬约束。
+const PREP = '替把被给向朝往从对跟同和与在';
+const LOC = '前后上下里外中内旁';
+const DEM = '这那每某哪';
+const MEASURE = '个家只扇件把张条根块位道副盏杯碗双片枚封句声间座辆匹本笔串段身口';
 const NUM = '一二三四五六七八九十百千万两几半';
 const SUFFIX = '子们儿么';
 const COMPL = '出过来去进起到';
@@ -34,7 +40,12 @@ const HAN = /[\u4e00-\u9fff]/;
 const TITLES = ['长公主', '大小姐', '老夫人', '小姐', '嬷嬷', '刘嬷嬷', '世子', '太子', '将军', '姑娘', '公子', '夫人', '侯府', '伯府', '千金', '殿下', '父亲', '母亲', '姐姐', '妹妹', '公主', '贵妃', '掌柜', '丫鬟', '丫头', '原身', '原主'];
 // 常用双字词（虚词、趋向补语等）：拆开比在别处断更难读，罚分低于人名
 const COMMON = ['方才', '刚才', '已经', '忽然', '突然', '只是', '不过', '可是', '但是', '因为', '所以', '如果', '虽然', '仿佛', '似乎', '怎么', '什么', '这么', '那么', '多少', '自己', '一直', '一起',
-  '旁人', '别人', '众人', '过去', '过来', '出来', '出去', '起来', '回来', '回去', '下来', '下去', '上来', '进来', '进去', '底细', '东西', '地方', '时候', '衣裳', '银子', '酒楼', '门房', '那笔', '这笔'];
+  '旁人', '别人', '众人', '过去', '过来', '出来', '出去', '起来', '回来', '回去', '下来', '下去', '上来', '进来', '进去', '底细', '东西', '地方', '时候', '衣裳', '银子', '酒楼', '门房', '那笔', '这笔',
+  // 含介词/方位词字的常用词：这些字在词里不按介词、方位词处理（「随从」「后背」）
+  '随从', '自从', '听从', '从前', '从来', '从小', '从此', '对面', '对方', '面对', '相对', '跟前', '跟随', '同样', '一同', '不同', '如同', '相同', '向来', '方向', '一向',
+  '往常', '往日', '以往', '往往', '前往', '和气', '温和', '暖和', '现在', '正在', '实在', '在意', '在乎', '好在', '自在', '所在', '存在', '被子', '被褥', '把握', '把柄', '与其',
+  '后背', '背后', '身后', '身前', '后头', '前头', '里头', '外头', '上头', '后来', '以后', '之后', '然后', '最后', '前面', '后面', '里面', '外面', '上面', '下面', '旁边', '身旁',
+  '眼前', '面前', '跟前', '门前', '门外', '门口', '上前', '下意识', '上回', '下回', '当中', '其中', '心里', '心中', '手里', '屋里', '夜里', '这里', '那里', '哪里'];
 let SUB_WORDS = TITLES;
 /** 设置不拆开的词（人名）：每个名字连同其中任意两字以上的连续片段（「云汐玥」→「汐玥」「云汐」） */
 export function setSubWords(names) {
@@ -50,19 +61,40 @@ function wordGuard(t) {                        // guard[i] = 在 t[i-1] 与 t[i]
   const g = new Uint8Array(t.length + 1);
   const mark = (list, v) => { for (const w of list) for (let p = t.indexOf(w); p >= 0; p = t.indexOf(w, p + 1)) for (let i = p + 1; i < p + w.length; i++) g[i] = Math.max(g[i], v); };
   mark(COMMON, 25); mark(SUB_WORDS, 40);
+  // 短引语（引号内不超过 12 字）尽量整句放在一行：「那句｜“你得还我人情”」好过「“你得｜还我人情”」
+  for (const [o, cl] of [['“', '”'], ['「', '」'], ['『', '』'], ['‘', '’']]) {
+    for (let p = t.indexOf(o); p >= 0; p = t.indexOf(o, p + 1)) {
+      const q = t.indexOf(cl, p + 1);
+      if (q < 0 || q - p - 1 > 12) continue;
+      for (let i = p + 2; i < q; i++) g[i] = Math.max(g[i], 35);
+    }
+  }
   return g;
 }
 function breakCost(t, i, guard) {
   const a = t[i - 1], b = t[i];
-  let c = afterPunct(t, i) ? 0 : (SOFT_AFTER.includes(a) || SOFT_BEFORE.includes(b)) ? 10 : 20;   // 标点离中间不远时，宁可两行稍不齐也在标点后断
+  // 「在」后面紧跟「了着过」时是动词的补语（「算在了」），不当介词；字落在常用词里（「随从」「后背」）也不按介词、方位词算
+  const prepB = PREP.includes(b) && !'了着过'.includes(t[i + 1] || '') && !guard[i + 1];
+  const prepA = (PREP.includes(a) && !'了着过'.includes(b) && !guard[i - 1]) || (a === '了' && PREP.includes(t[i - 2] || ''));   // 「算在了｜一只…头上」也是把介词和宾语拆开
+  const locB = LOC.includes(b) && !guard[i + 1], locA = LOC.includes(a) && !guard[i - 1];
+  const soft = (SOFT_AFTER.includes(a) && !prepA) || (SOFT_BEFORE.includes(b) && (!PREP.includes(b) || prepB)) || locA;
+  let c = afterPunct(t, i) ? 0 : soft ? 10 : 20;   // 标点离中间不远时，宁可两行稍不齐也在标点后断
   c += guard[i];
+  if (!afterPunct(t, i) && HAN.test(a) && HAN.test(b)) {
+    if (prepA) c += 12;                                         // 介词后面（「替｜我」）
+    if (PREP.includes(b) && !prepB) c += 12;                     // 动词与「在了」之间（「算｜在了」）
+    if (locB) c += 12;                                           // 方位词前面（「摊子｜前」）
+    if (DEM.includes(a) || (DEM.includes(t[i - 2] || '') && MEASURE.includes(a))) c += 12;   // 指示词（+ 量词）后面（「那家｜酒楼」）
+  }
   if (HAN.test(b) && !PUNCT.includes(b)) {
     if (NUM.includes(a)) c += 15;
     if (SUFFIX.includes(b)) c += 15;
     if (a === b || (a === '了' && t[i - 2] === b)) c += 15;
     if (HAN.test(a) && !PUNCT.includes(a) && COMPL.includes(b)) c += 8;   // 动词和趋向补语之间（「喊｜出」「穿｜过去」）
+    if (HAN.test(a) && !PUNCT.includes(a) && '了着的地得吗呢吧'.includes(b)) c += 15;   // 助词不放行首（「算在｜了」）
   }
   if (i + 1 < t.length && PUNCT.includes(t[i + 1])) c += 12;   // 下一行开头只有一个字就碰到标点（「他，」）
+  else if (i + 2 < t.length && PUNCT.includes(t[i + 2])) c += 6;   // 两个字就碰到标点（「一酸，」）
   if (i >= 2 && PUNCT.includes(t[i - 2]) && !PUNCT.includes(a)) c += 12;   // 上一行末尾标点后只挂一个字
   return c;
 }
