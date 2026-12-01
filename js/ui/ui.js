@@ -1,6 +1,6 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612012319-b79eba';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612012343-22425e';
 
 // ---------------------------------------------------------------- 间隔号
 // 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
@@ -13,7 +13,7 @@ const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
 export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
 export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
 const esc = s => esc0(noDots(s));
-import { paperTexture, inkTexture } from './textures.js?v=202612012319-b79eba';
+import { paperTexture, inkTexture } from './textures.js?v=202612012343-22425e';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -680,10 +680,10 @@ export class UI {
   // ================================================================ 换场题卡
   async card({ act, title, place, n }, hold = 1.6, wait = s => sleep(s * 1000)) {
     const c = this.el.card;
-    // 场卡竖排：地点「将军府 · 喜房」里的间隔号画成竖的细短线；幕名在文档里用全角空格（「第一幕　死人自己开门」），照原样显示
+    // 场卡竖排：地点「将军府 · 喜房」里的间隔号换成全角空格（用户 2026-12-01 定：场卡上不要竖细线）；幕名在文档里本来就是全角空格
     $('.act', c).innerHTML = sepHTML(act || '');
     $('.title', c).textContent = noDots(title || '');
-    $('.place', c).innerHTML = sepHTML(place || '');
+    $('.place', c).textContent = noDots(place || '');
     $('.num', c).textContent = n ? `第${cnNum(n)}场` : '';
     c.classList.remove('out');
     void c.offsetWidth;

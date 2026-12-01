@@ -1,16 +1,16 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612012319-b79eba';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612012319-b79eba';
-import { Assets } from './assets.js?v=202612012319-b79eba';
-import { Stage } from './render/stage.js?v=202612012319-b79eba';
-import { AudioEngine } from './audio/engine.js?v=202612012319-b79eba';
-import { UI } from './ui/ui.js?v=202612012319-b79eba';
-import { Input } from './ui/input.js?v=202612012319-b79eba';
-import { GameState } from './game/state.js?v=202612012319-b79eba';
-import { Director } from './game/director.js?v=202612012319-b79eba';
-import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612012319-b79eba';
-import { buildProgress } from './game/progress.js?v=202612012319-b79eba';
+import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612012343-22425e';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612012343-22425e';
+import { Assets } from './assets.js?v=202612012343-22425e';
+import { Stage } from './render/stage.js?v=202612012343-22425e';
+import { AudioEngine } from './audio/engine.js?v=202612012343-22425e';
+import { UI } from './ui/ui.js?v=202612012343-22425e';
+import { Input } from './ui/input.js?v=202612012343-22425e';
+import { GameState } from './game/state.js?v=202612012343-22425e';
+import { Director } from './game/director.js?v=202612012343-22425e';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612012343-22425e';
+import { buildProgress } from './game/progress.js?v=202612012343-22425e';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
