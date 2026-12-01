@@ -4,9 +4,9 @@
 //     ├ 人声总线 ← 配音（narr/thought 干声贴耳；self/speech 送房间混响）
 //     ├ 音效总线 ← 合成音效 + 环境声（环境声在选择时压低）
 //     └ 混响回路 ← 程序生成的房间脉冲响应
-import { SFX, resolveSfx } from './sfx.js?v=202612010043-5430c7';
-import { watchMedia, fetchRetry } from '../assets.js?v=202612010043-5430c7';
-import { AMBIENCE, resolveAmb } from './ambience.js?v=202612010043-5430c7';
+import { SFX, resolveSfx } from './sfx.js?v=202612011716-6e77bc';
+import { watchMedia, fetchRetry } from '../assets.js?v=202612011716-6e77bc';
+import { AMBIENCE, resolveAmb } from './ambience.js?v=202612011716-6e77bc';
 
 const LOG = '[云绮传]';
 

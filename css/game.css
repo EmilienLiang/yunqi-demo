@@ -347,6 +347,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #title.on .seal-mark { opacity: .9; }
 /* 封面引文：竖排，自右向左一句一列，放在左侧暗墙上（避开右侧标题字与中部灯、下部凤纹红绸）；逐列展开 */
 #title .hook { position: absolute; left: 7.5%; top: 12.5%; display: flex; flex-direction: row-reverse; align-items: flex-start; gap: calc(var(--u) * 9); }
+#title .hook:has(> p:nth-child(6)) { left: 6%; gap: calc(var(--u) * 4); }
 #title .hook p { margin: 0; writing-mode: vertical-rl; text-orientation: upright; font-size: calc(var(--u) * 13); letter-spacing: .14em; line-height: 1.5; color: rgba(246, 239, 226, .88); text-shadow: 0 1px 6px rgba(0, 0, 0, .9), 0 0 14px rgba(0, 0, 0, .55); clip-path: inset(0 0 100% 0); transition: clip-path 2.2s var(--ease-io); }
 #title .hook p:first-child, #title .hook p.cap + p { color: var(--paper); }
 /* 封面题签（时间地点）：引文右侧最先读到的一列小金字，比引文低一格起，先于引文展开 */

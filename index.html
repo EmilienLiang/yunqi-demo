@@ -10,7 +10,34 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>云绮传</title>
-<link rel="stylesheet" href="css/game.css?v=202612010043-5430c7">
+<link rel="stylesheet" href="css/game.css?v=202612011716-6e77bc">
+<link rel="preload" href="vendor/three-r170.js?v=202612011716-6e77bc" as="script">
+<link rel="modulepreload" href="js/main.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/util.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/data.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/assets.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/stage.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/audio/engine.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/ui/ui.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/ui/input.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/game/state.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/game/director.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/game/telemetry.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/game/progress.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/net.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/post.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/camera.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/plate.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/particles.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/characters.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/overlays.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/render/grades.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/audio/sfx.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/audio/ambience.js?v=202612011716-6e77bc">
+<link rel="modulepreload" href="js/ui/textures.js?v=202612011716-6e77bc">
+<link rel="preload" href="data/story.json?v=202612011716-6e77bc" as="fetch" crossorigin>
+<link rel="preload" href="assets/manifest.json?v=202612011716-6e77bc" as="fetch" crossorigin>
+<link rel="preload" href="assets/ui/title_key_veil.webp?v=202612011716-6e77bc" as="image" crossorigin>
 </head>
 <body>
 <div id="backdrop"></div>
@@ -19,7 +46,7 @@
   <div id="ui"></div>
 </div>
 <div id="rotate"><i></i>请竖持手机</div>
-<script>window.YQ_BUILD = "202612010043-5430c7";</script>
+<script>window.YQ_BUILD = "202612011716-6e77bc";</script>
 <script>window.YQ_CONFIG = {"telemetry": {"endpoint": "https://tls-cn-hongkong.volces.com/WebTracks?TopicId=b4c6b429-b84a-4fcb-a1ab-52b935d21551&ProjectId=6e71bc0c-0633-4c0b-ad31-f8b64b9bf603", "format": "tls"}};</script>
 <script>
   // 配置（开发目录不配置：只写本地、不联网）。发布包里 release.py 按 game/qa/telemetry_config.json 在上面写入：
@@ -72,7 +99,7 @@ fetch(C.endpoint,{method:'POST',body:B,headers:{'Content-Type':'text/plain;chars
 if(r){b.forEach(function(e){var i=T.q.indexOf(e);if(i>=0)T.q.splice(i,1)});if(r==2)T.dropped=(T.dropped||0)+b.length;s('yq.tq',JSON.stringify(T.q))}else{T.fails=1;T.retryAt=Date.now()+5000}})}}
 }catch(e){}})();
 </script>
-<script src="vendor/three-r170.js?v=202612010043-5430c7"></script>
-<script type="module" src="js/main.js?v=202612010043-5430c7"></script>
+<script src="vendor/three-r170.js?v=202612011716-6e77bc"></script>
+<script type="module" src="js/main.js?v=202612011716-6e77bc"></script>
 </body>
 </html>

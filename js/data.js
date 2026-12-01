@@ -1,7 +1,7 @@
 // 读取 story.json 与 manifest.json，建立索引，并给出素材缺失清单。
 // 引擎是“笨”的：演出都写在数据里，这里只做索引和容错。
 
-import { fetchRetry } from './net.js?v=202612010043-5430c7';
+import { fetchRetry } from './net.js?v=202612011716-6e77bc';
 
 const LOG = '[云绮传]';
 
@@ -12,9 +12,18 @@ export function withBuild(url) {
   return url + (url.includes('?') ? '&' : '?') + 'v=' + v;
 }
 
+/**
+ * 小文件（数据、配音）的缓存方式：开发目录（没有构建号）每次向服务器确认，改了文件马上生效；
+ * 发布包里地址带构建号（构建号含全部文件内容的摘要，任何文件变了地址就变），服务器给一年长缓存，
+ * 直接用缓存、不再逐个确认（慢网络下每个确认都要一个往返，配音一场几十个）。
+ */
+export function revalidate() {
+  return typeof window !== 'undefined' && window.YQ_BUILD ? {} : { cache: 'no-cache' };
+}
+
 async function fetchJSON(url) {
   // 断网、超时、5xx 时重试（见 net.js）；404 不重试（loadStory 会接着试下一个候选文件）
-  try { return await fetchRetry(withBuild(url), 'json', { cache: 'no-cache' }); }
+  try { return await fetchRetry(withBuild(url), 'json', revalidate()); }
   catch (e) { throw new Error(url + ' ' + (e && e.message)); }
 }
 

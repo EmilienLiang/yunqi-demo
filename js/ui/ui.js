@@ -1,7 +1,7 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202612010043-5430c7';
-import { paperTexture, inkTexture } from './textures.js?v=202612010043-5430c7';
+import { $, el, esc, cnNum, sleep } from '../util.js?v=202612011716-6e77bc';
+import { paperTexture, inkTexture } from './textures.js?v=202612011716-6e77bc';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -719,7 +719,7 @@ export class UI {
   title({ logo, hook, caption, save, credit }, onGesture) {
     const T = this.el.title;
     // 封面引文：竖排，一句一列，自右向左逐列展开；caption（时间地点）是引文右侧最先读到的一列小字
-    const cols = (hook || '').match(/[^。！？]+[。！？]?/g) || [];
+    const cols = Array.isArray(hook) ? hook : ((hook || '').match(/[^。！？]+[。！？]?/g) || []);
     T.className = '';
     T.innerHTML = `<div class="veil"></div>
       ${logo ? `<img class="logo" src="${esc(logo)}" alt="云绮传">` : '<div class="logo text">云绮传</div>'}

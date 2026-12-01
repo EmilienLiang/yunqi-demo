@@ -1,28 +1,39 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202612010043-5430c7';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612010043-5430c7';
-import { Assets } from './assets.js?v=202612010043-5430c7';
-import { Stage } from './render/stage.js?v=202612010043-5430c7';
-import { AudioEngine } from './audio/engine.js?v=202612010043-5430c7';
-import { UI } from './ui/ui.js?v=202612010043-5430c7';
-import { Input } from './ui/input.js?v=202612010043-5430c7';
-import { GameState } from './game/state.js?v=202612010043-5430c7';
-import { Director } from './game/director.js?v=202612010043-5430c7';
-import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString } from './game/telemetry.js?v=202612010043-5430c7';
-import { buildProgress } from './game/progress.js?v=202612010043-5430c7';
+import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202612011716-6e77bc';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612011716-6e77bc';
+import { Assets } from './assets.js?v=202612011716-6e77bc';
+import { Stage } from './render/stage.js?v=202612011716-6e77bc';
+import { AudioEngine } from './audio/engine.js?v=202612011716-6e77bc';
+import { UI } from './ui/ui.js?v=202612011716-6e77bc';
+import { Input } from './ui/input.js?v=202612011716-6e77bc';
+import { GameState } from './game/state.js?v=202612011716-6e77bc';
+import { Director } from './game/director.js?v=202612011716-6e77bc';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString } from './game/telemetry.js?v=202612011716-6e77bc';
+import { buildProgress } from './game/progress.js?v=202612011716-6e77bc';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
-const DEFAULT_HOOK = '东院送了三天带毒的燕窝，想毁我的脸。我叫穗禾全倒了，照常把空碗送回去。她们真以为我喝下去了。这会儿，送饭的人正贴着门缝，偷瞧我的脸呢。';
+const DEFAULT_HOOK = [
+  '我叫云绮，是大晟的昭宁长公主',
+  '昨夜读了本话本，里头有个跟我同名的侯府假千金',
+  '她给将军下药，逼他娶她。新婚第二天，事情败露了',
+  '书里，她死在了喜房。可今早一睁眼，我成了她',
+  '门外那两个丫头，还当我听不见呢',
+];
+
+// 加载分段打点（performance.mark，测加载时间用；不上报）：yq:boot 模块全部就绪开始执行、yq:data 剧情与素材清单到齐、yq:title 标题页出现
+const mark = n => { try { performance.mark(n); } catch (e) { /* */ } };
 
 async function boot() {
+  mark('yq:boot');
   const params = parseParams();
   if (params.reset) GameState.wipe();
   initTelemetry({ canvas: document.getElementById('gl') });    // 尽早：加载阶段的报错也记得到
   if (!window.YQThree) { document.body.innerHTML = '<p style="color:#eee;padding:2em">three-r170.js 没有加载。</p>'; return; }
 
   const [{ json: storyJson, url: storyUrl }, man] = await Promise.all([loadStory(params), loadManifest(params)]);
+  mark('yq:data');
   const story = new Story(storyJson);
   const assets = new Assets(man.json, man.base);
   console.info(LOG, `剧情：${storyUrl}　素材清单：${man.url || '无'}`);
@@ -196,6 +207,7 @@ async function boot() {
     }, unlock);
     // 标题页可以点了：第一次带首屏用时（从开始打开页面算起）
     // 显卡串只在第一次带（用游戏已有的 WebGL 上下文取，不另建）
+    if (!titleShown) mark('yq:title');
     track('title', titleShown ? { again: 1 } : { loadMs: Math.round(performance.now()), gpu: gpuString(stage.renderer.getContext()) });
     titleShown = true;
     const choice = await titleP;

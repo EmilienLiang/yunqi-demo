@@ -13,8 +13,8 @@
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
 //   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
 //   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202612010043-5430c7';
-import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202612010043-5430c7';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202612011716-6e77bc';
+import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202612011716-6e77bc';
 
 const LOG = '[云绮传]';
 /**

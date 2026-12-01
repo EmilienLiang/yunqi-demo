@@ -121,7 +121,7 @@
   "10": {
    "name": "云正川",
    "tier": "B",
-   "voice": "zh_male_baqiqingshu_uranus_bigtts",
+   "voice": "ICL_uranus_zh_male_huzishushu_tob",
    "voiceRole": "10",
    "rate": 0,
    "emotion": "auto",
@@ -22974,6 +22974,6 @@
   "一张有归期的借字": "写明还期的借字"
  },
  "cover": {
-  "caption": "后来 · 侯府竹影轩 · 寿宴前夜"
+  "caption": "将军府喜房 · 新婚次日"
  }
 }

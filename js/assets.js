@@ -1,11 +1,11 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild } from './data.js?v=202612010043-5430c7';
-import { assetFail } from './game/telemetry.js?v=202612010043-5430c7';
+import { withBuild, revalidate } from './data.js?v=202612011716-6e77bc';
+import { assetFail } from './game/telemetry.js?v=202612011716-6e77bc';
 const LOG = '[云绮传]';
 
 // 下载重试（贴图、配音在这里；JSON 在 data.js；共用 net.js 的间隔与超时）
-import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202612010043-5430c7';
+import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202612011716-6e77bc';
 export { fetchRetry };
 
 /**
@@ -138,8 +138,9 @@ export class Assets {
     if (rec) { rec.owner = owner || rec.owner; return rec.promise; }
     rec = { buf: null, audio: null, owner, promise: null };
     const url = this.url(meta.src);
-    // no-cache：配音文件会整体重录（同名换内容），每次向服务器确认；时长一律以解码后的真实时长为准
-    rec.promise = fetchRetry(url, 'arrayBuffer', { cache: 'no-cache' })
+    // 配音会整体重录（同名换内容）：开发目录每次向服务器确认；发布包靠地址里的构建号（含文件内容摘要）换地址，直接用缓存。
+    // 时长一律以解码后的真实时长为准
+    rec.promise = fetchRetry(url, 'arrayBuffer', revalidate())
       .then(b => { rec.buf = b; return rec; })
       .catch(e => { this.noteFail(url, e && e.message); return null; });
     this.vo.set(id, rec);
