@@ -10,34 +10,33 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>云绮传</title>
-<link rel="stylesheet" href="css/game.css?v=202612011716-6e77bc">
-<link rel="preload" href="vendor/three-r170.js?v=202612011716-6e77bc" as="script">
-<link rel="modulepreload" href="js/main.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/util.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/data.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/assets.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/stage.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/audio/engine.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/ui/ui.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/ui/input.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/game/state.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/game/director.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/game/telemetry.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/game/progress.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/net.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/post.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/camera.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/plate.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/particles.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/characters.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/overlays.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/render/grades.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/audio/sfx.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/audio/ambience.js?v=202612011716-6e77bc">
-<link rel="modulepreload" href="js/ui/textures.js?v=202612011716-6e77bc">
-<link rel="preload" href="data/story.json?v=202612011716-6e77bc" as="fetch" crossorigin>
-<link rel="preload" href="assets/manifest.json?v=202612011716-6e77bc" as="fetch" crossorigin>
-<link rel="preload" href="assets/ui/title_key_veil.webp?v=202612011716-6e77bc" as="image" crossorigin>
+<script>(function(){var w=window,P=w.YQ_PRE={};if(!w.fetch)return;["data/story.json","assets/manifest.json"].forEach(function(u){var p=fetch(u+"?v=202612012155-b363fd",{priority:"high"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()});p.catch(function(){});P[u]=p})})();</script>
+<link rel="stylesheet" href="css/game.css?v=202612012155-b363fd">
+<link rel="preload" href="vendor/three-r170.js?h=18e56d5497" as="script">
+<link rel="preload" href="assets/ui/title_key_veil.webp?h=b05bea8f02" as="image" crossorigin fetchpriority="high">
+<link rel="modulepreload" href="js/main.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/util.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/data.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/assets.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/stage.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/audio/engine.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/ui/ui.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/ui/input.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/game/state.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/game/director.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/game/telemetry.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/game/progress.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/net.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/post.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/camera.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/plate.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/particles.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/characters.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/overlays.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/render/grades.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/audio/sfx.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/audio/ambience.js?v=202612012155-b363fd">
+<link rel="modulepreload" href="js/ui/textures.js?v=202612012155-b363fd">
 </head>
 <body>
 <div id="backdrop"></div>
@@ -46,7 +45,7 @@
   <div id="ui"></div>
 </div>
 <div id="rotate"><i></i>请竖持手机</div>
-<script>window.YQ_BUILD = "202612011716-6e77bc";</script>
+<script>window.YQ_BUILD = "202612012155-b363fd";</script>
 <script>window.YQ_CONFIG = {"telemetry": {"endpoint": "https://tls-cn-hongkong.volces.com/WebTracks?TopicId=b4c6b429-b84a-4fcb-a1ab-52b935d21551&ProjectId=6e71bc0c-0633-4c0b-ad31-f8b64b9bf603", "format": "tls"}};</script>
 <script>
   // 配置（开发目录不配置：只写本地、不联网）。发布包里 release.py 按 game/qa/telemetry_config.json 在上面写入：
@@ -62,7 +61,7 @@ s=function(k,v){try{S.setItem(k,v)}catch(e){}},
 r=function(k){for(var x='';x.length<k;)x+='abcdefghijklmnopqrstuvwxyz0123456789'[Math.random()*36|0];return x},
 q=new URLSearchParams(location.search),cl=function(v){return(v||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||null},
 u=g('yq.uid'),isNew=!u,chNow=cl(q.get('ch')),ch=cl(g('yq.ch')),first=+g('yq.first')||0,visit=(+g('yq.visits')||0)+1,
-dbg='beat auto speed choices presel mute story manifest reset fps title hold duo duok far'.split(' ').some(function(k){return q.has(k)})?1:0;
+dbg='beat auto speed choices presel mute story manifest reset fps title hold duo duok far clipbuf'.split(' ').some(function(k){return q.has(k)})?1:0;
 if(!u){u=r(12);s('yq.uid',u)}
 if(!ch&&chNow){ch=chNow;s('yq.ch',ch)}
 if(!first){first=Date.now();s('yq.first',''+first)}
@@ -81,7 +80,8 @@ try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||null}catch(e){}
 try{ref=document.referrer?new URL(document.referrer).hostname:null}catch(e){}
 var pv={t:Date.now(),uid:u,sid:T.sid,seq:T.seq++,ch:ch,visit:visit,build:w.YQ_BUILD||null,e:'pv',chNow:chNow,first:first,isNew:isNew,
 os:os,osv:osv,br:br,app:app,sw:screen.width,sh:screen.height,dpr:w.devicePixelRatio||1,vw:w.innerWidth,vh:w.innerHeight,
-net:c&&c.effectiveType||null,ref:ref,host:location.hostname||null,save:!!g('yq.run.v1'),
+net:c&&c.effectiveType||null,ref:ref,host:location.hostname||null,path:location.pathname||null,chan:w.YQ_CHANNEL?String(w.YQ_CHANNEL).replace(/[^\w-]/g,'').slice(0,16):null,
+save:!!g((w.YQ_CHANNEL?'yq.'+String(w.YQ_CHANNEL).replace(/[^\w-]/g,'').slice(0,16)+'.':'yq.')+'run.v1'),
 model:md,lang:n.language||null,tz:tz,cores:n.hardwareConcurrency||null,mem:n.deviceMemory||null};
 if(dbg)pv.dbg=1;
 for(var k in pv)if(pv[k]==null)delete pv[k];
@@ -99,7 +99,7 @@ fetch(C.endpoint,{method:'POST',body:B,headers:{'Content-Type':'text/plain;chars
 if(r){b.forEach(function(e){var i=T.q.indexOf(e);if(i>=0)T.q.splice(i,1)});if(r==2)T.dropped=(T.dropped||0)+b.length;s('yq.tq',JSON.stringify(T.q))}else{T.fails=1;T.retryAt=Date.now()+5000}})}}
 }catch(e){}})();
 </script>
-<script src="vendor/three-r170.js?v=202612011716-6e77bc"></script>
-<script type="module" src="js/main.js?v=202612011716-6e77bc"></script>
+<script src="vendor/three-r170.js?h=18e56d5497"></script>
+<script type="module" src="js/main.js?v=202612012155-b363fd"></script>
 </body>
 </html>

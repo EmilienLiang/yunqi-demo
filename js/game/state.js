@@ -1,6 +1,9 @@
 // 存档：本局进度（run）与跨局记录（meta）。都存在 localStorage，读写失败时退回内存。
-const RUN_KEY = 'yq.run.v1';
-const META_KEY = 'yq.meta.v1';
+// 预览通道（deploy_tos.py --prefix 上传，index.html 里有 window.YQ_CHANNEL）用自己的一份存档：和主站同一个域名、localStorage 共用，
+// 不分开的话在预览通道玩会改掉主站的进度。设备号、埋点队列仍共用（事件里有 path / chan 区分）。
+const NS = (() => { try { const c = typeof window !== 'undefined' && window.YQ_CHANNEL; return c ? 'yq.' + String(c).replace(/[^\w-]/g, '').slice(0, 16) + '.' : 'yq.'; } catch (e) { return 'yq.'; } })();
+const RUN_KEY = NS + 'run.v1';
+const META_KEY = NS + 'meta.v1';
 
 function load(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }

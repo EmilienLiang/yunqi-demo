@@ -1,11 +1,11 @@
 // 素材加载与释放：纹理按场景引用计数，配音按场预取，视频元素统一管理（同时解码 ≤ 2）。
 const T = window.YQThree;
-import { withBuild, revalidate } from './data.js?v=202612011716-6e77bc';
-import { assetFail } from './game/telemetry.js?v=202612011716-6e77bc';
+import { withBuild, revalidate } from './data.js?v=202612012155-b363fd';
+import { assetFail } from './game/telemetry.js?v=202612012155-b363fd';
 const LOG = '[云绮传]';
 
 // 下载重试（贴图、配音在这里；JSON 在 data.js；共用 net.js 的间隔与超时）
-import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202612011716-6e77bc';
+import { RETRY_GAPS, RETRY_TIMEOUT, fetchRetry } from './net.js?v=202612012155-b363fd';
 export { fetchRetry };
 
 /**
@@ -45,8 +45,16 @@ export class Assets {
     this.failed = new Set();
     this.failedAt = new Map();  // url -> 贴图最终失败的时刻（30 秒内再用到直接当失败，不再重试）
     this.loader = new T.ImageLoader();
+    // 发布包的 manifest 带 hashes（release.py 写入：素材相对路径 → 内容摘要）：素材地址带自己的摘要 ?h=，
+    // 发新版时只有内容变了的文件换地址，其余继续用缓存；没有摘要的（开发目录、清单外的路径）退回 ?v=构建号
+    this.hashes = (this.m.hashes && typeof this.m.hashes === 'object') ? this.m.hashes : null;
   }
-  url(src) { return /^(https?:|data:|blob:)/.test(src) ? src : withBuild(src.startsWith('/') ? src : this.base + src); }
+  url(src) {
+    if (/^(https?:|data:|blob:)/.test(src)) return src;
+    if (src.startsWith('/')) return withBuild(src);
+    const h = this.hashes && this.hashes[src];
+    return h ? this.base + src + '?h=' + h : withBuild(this.base + src);
+  }
   plate(id) { return (this.m.plates || {})[id] || null; }
   sprite(id) { return (this.m.sprites || {})[id] || null; }
   hand(id) { return (this.m.hands || {})[id] || null; }
@@ -148,9 +156,11 @@ export class Assets {
   }
 
   /** 收集一场戏要用的素材 */
-  collectScene(story, sceneN, selected) {
+  collectScene(story, sceneN, selected) { return this.collectBeats(story, story.beatsOfScene(sceneN), selected); }
+  /** 收集若干节要用的素材（底图、人物静帧、手、镜、配音；视频与高潮镜头只记名字，不预载） */
+  collectBeats(story, bids, selected) {
     const out = { plates: new Set(), images: new Set(), vo: new Set(), videos: new Set(), clips: new Set() };
-    for (const bid of story.beatsOfScene(sceneN)) {
+    for (const bid of bids) {
       const b = story.beat(bid);
       const bgs = typeof b.bg === 'string' ? [b.bg] : [story.resolveBg(b.bg, selected)];
       for (const bg of bgs) { const p = this.plate(bg); if (p && p.src) out.plates.add(p.src); }
@@ -181,16 +191,29 @@ export class Assets {
 
   /** 预加载一场：纹理 + 配音；返回 Promise（全部完成或失败都 resolve） */
   preloadScene(story, sceneN, selected, onProgress) {
-    const owner = 'scene:' + sceneN;
-    const need = this.collectScene(story, sceneN, selected);
+    return this.loadNeed(this.collectScene(story, sceneN, selected), 'scene:' + sceneN, onProgress).promise;
+  }
+  /**
+   * 预加载一节（进场、节与节之间都只等这一节的素材；一场其余的由导演在后台接着下）。
+   * 返回 { promise, total, ready }：ready = 调用时已经在缓存里的个数（封面期间先下过、或后台已经下完的）
+   */
+  preloadBeat(story, sceneN, bid, selected, onProgress) {
+    return this.loadNeed(this.collectBeats(story, [bid], selected), 'scene:' + sceneN, onProgress);
+  }
+  /** 这个素材已经在内存里（贴图已建好、配音已取到） */
+  loaded(kind, key) {
+    if (kind === 'vo') { const r = this.vo.get(key); return !!(r && r.buf); }
+    const r = this.tex.get(this.url(key)); return !!(r && r.tex);
+  }
+  loadNeed(need, owner, onProgress) {
     const jobs = [];
-    for (const s of need.plates) jobs.push(this.texture(s, owner));
-    for (const s of need.images) jobs.push(this.texture(s, owner));
-    for (const id of need.vo) jobs.push(this.fetchVO(id, owner));
+    let ready = 0;
+    for (const s of [...need.plates, ...need.images]) { if (this.loaded('tex', s)) ready++; jobs.push(this.texture(s, owner)); }
+    for (const id of need.vo) { if (this.loaded('vo', id)) ready++; jobs.push(this.fetchVO(id, owner)); }
     let done = 0;
-    const total = jobs.length || 1;
-    jobs.forEach(j => j.then(() => { done++; onProgress && onProgress(done / total); }));
-    return Promise.all(jobs).then(() => need);
+    const total = jobs.length;
+    if (onProgress) jobs.forEach(j => j.then(() => { done++; onProgress(done / (total || 1)); }));
+    return { promise: Promise.all(jobs).then(() => need), total, ready, need };
   }
 }
 

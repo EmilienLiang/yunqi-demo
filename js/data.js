@@ -1,7 +1,7 @@
 // 读取 story.json 与 manifest.json，建立索引，并给出素材缺失清单。
 // 引擎是“笨”的：演出都写在数据里，这里只做索引和容错。
 
-import { fetchRetry } from './net.js?v=202612011716-6e77bc';
+import { fetchRetry } from './net.js?v=202612012155-b363fd';
 
 const LOG = '[云绮传]';
 
@@ -21,7 +21,14 @@ export function revalidate() {
   return typeof window !== 'undefined' && window.YQ_BUILD ? {} : { cache: 'no-cache' };
 }
 
+/** 发布包的 index.html 里已经提前发出的请求（window.YQ_PRE[相对路径] = Promise<JSON>）：取出来用一次 */
+function takePre(url) {
+  try { const P = typeof window !== 'undefined' && window.YQ_PRE; const p = P && P[url]; if (p) delete P[url]; return p || null; } catch (e) { return null; }
+}
+
 async function fetchJSON(url) {
+  const pre = takePre(url);
+  if (pre) { try { return await pre; } catch (e) { /* 提前发的那次失败了：下面照常带重试再取 */ } }
   // 断网、超时、5xx 时重试（见 net.js）；404 不重试（loadStory 会接着试下一个候选文件）
   try { return await fetchRetry(withBuild(url), 'json', revalidate()); }
   catch (e) { throw new Error(url + ' ' + (e && e.message)); }

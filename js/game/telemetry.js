@@ -7,7 +7,8 @@
 //     其余 4xx（数据格式不被接受）这一批永远发不出去，直接丢掉，丢掉的条数由下一条 hb / leave 的 dropped 带上。
 //     「一批事件 → 一次请求」在 FORMATS 里，换上报方式只需加一种格式。
 //   公共字段：t（毫秒时间戳）uid（匿名设备号）sid（这次打开页面）seq（本次从 0 递增）ch（首次带来这个用户的渠道）
-//     visit（第几次打开）build（构建号）e（事件名）；调试访问（地址栏有调试参数）另带 dbg: 1。
+//     visit（第几次打开）build（构建号）e（事件名）path（页面路径，主站 /，预览通道 /next/）；调试访问（地址栏有调试参数）另带 dbg: 1；
+//     预览通道（deploy_tos.py --prefix 上传、index.html 里有 window.YQ_CHANNEL）另带 chan（如 next），报告默认排除。
 //   每条事件都是一层「键 → 字符串/数字/布尔」：键只用字母、数字、下划线；没有值的字段不出现（不发 null）。
 //   第一条 pv 由 index.html 里的一小段内联脚本在加载引擎之前发出，它建好 window.YQ_T（uid/sid/seq/队列），这里接着用。
 //   任何异常都不影响游戏：全部 try/catch，不 await 网络，不在渲染帧里做重活（存盘、发送都放到定时器里）。
@@ -18,9 +19,11 @@ const BACKOFF = [5000, 15000, 60000, 120000, 300000];
 const HB_EVERY = 60;
 const ERR_MAX = 20, ASSET_MAX = 30;
 // 与 js/util.js 的 parseParams 一致：地址栏出现这些参数即视为调试访问
-export const DEBUG_PARAMS = ['beat', 'auto', 'speed', 'choices', 'presel', 'mute', 'story', 'manifest', 'reset', 'fps', 'title', 'hold', 'duo', 'duok', 'far'];
+export const DEBUG_PARAMS = ['beat', 'auto', 'speed', 'choices', 'presel', 'mute', 'story', 'manifest', 'reset', 'fps', 'title', 'hold', 'duo', 'duok', 'far', 'clipbuf'];
 
 const W = typeof window !== 'undefined' ? window : {};
+const PAGE_PATH = (() => { try { return W.location.pathname || null; } catch (e) { return null; } })();
+const CHAN = (() => { try { return W.YQ_CHANNEL ? String(W.YQ_CHANNEL).replace(/[^\w-]/g, '').slice(0, 16) || null : null; } catch (e) { return null; } })();
 const lsGet = k => { try { return W.localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { W.localStorage.setItem(k, v); return true; } catch (e) { return false; } };
 const rid = n => { let s = ''; while (s.length < n) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[(Math.random() * 36) | 0]; return s; };
@@ -162,7 +165,7 @@ function flush(leaving) {
 export function track(name, data = {}) {
   try {
     if (name === 'finish') finished = true;
-    const ev = flat(Object.assign({ t: Date.now(), uid: T.uid, sid: T.sid, seq: T.seq++, ch: T.ch || null, visit: T.visit || 1, build: W.YQ_BUILD || null, e: name }, data));
+    const ev = flat(Object.assign({ t: Date.now(), uid: T.uid, sid: T.sid, seq: T.seq++, ch: T.ch || null, visit: T.visit || 1, build: W.YQ_BUILD || null, e: name, path: PAGE_PATH, chan: CHAN }, data));
     if (T.dbg) ev.dbg = 1;
     const l = getLog();
     l.push(ev);
@@ -195,6 +198,29 @@ export function gpuString(gl) {
 }
 
 export function readTelemetry() { try { return getLog().slice(); } catch (e) { return []; } }
+
+/**
+ * 加载分解（Resource Timing 汇总，startTime 在 [from, to] 毫秒内发出的请求）：
+ *   rq 请求数；rd 同一地址被请求两次以上的地址个数（预载没被复用、重复下载时会大于 0）；
+ *   rb 传输字节合计（transferSize，含响应头；浏览器不给时不带）；rc 从缓存读的个数（transferSize 为 0 且有内容；不给时不带）。
+ * 视频、音乐等媒体元素的请求很多浏览器不记进 Resource Timing，不在其中。
+ */
+export function rtSummary(from = 0, to = Infinity) {
+  try {
+    const es = performance.getEntriesByType('resource').filter(e => e.startTime >= from && e.startTime <= to);
+    const o = { rq: es.length };
+    const seen = new Map();
+    for (const e of es) seen.set(e.name, (seen.get(e.name) || 0) + 1);
+    o.rd = [...seen.values()].filter(v => v > 1).length;
+    if (es.length && es.every(e => typeof e.transferSize === 'number')) {
+      o.rb = es.reduce((a, e) => a + e.transferSize, 0);
+      if (es.every(e => typeof e.decodedBodySize === 'number')) o.rc = es.filter(e => e.transferSize === 0 && e.decodedBodySize > 0).length;
+    }
+    return o;
+  } catch (e) { return {}; }
+}
+/** Resource Timing 默认只留 250 条：调大（一局下来贴图、配音几百个） */
+export function rtBuffer(n = 2000) { try { performance.setResourceTimingBufferSize(n); } catch (e) { /* */ } }
 /** 兼容旧调用：会话号现在按「每次打开页面」算，重玩不换 */
 export function newSession() {}
 export function telemetryDebug() { return { uid: T.uid, sid: T.sid, seq: T.seq, ch: T.ch, visit: T.visit, dbg: T.dbg, queued: T.q.length, busy: T.busy.size, fails: T.fails || 0, retryAt: T.retryAt || 0, dropped: T.dropped || 0 }; }
@@ -282,7 +308,8 @@ export function assetFail(url, why) {
     const path = relPath(url);
     if (assetSeen.has(path) || assetN >= ASSET_MAX) return;
     assetSeen.add(path); assetN++;
-    track('assetfail', { path, kind: kindOf(path), why: why == null ? null : String(why).slice(0, 120) });
+    // 素材路径用 file（不用 path：path 是公共字段「页面路径」，事件自己的字段会盖掉公共字段）
+    track('assetfail', { file: path, kind: kindOf(path), why: why == null ? null : String(why).slice(0, 120) });
   } catch (e) { /* */ }
 }
 function relPath(url) {

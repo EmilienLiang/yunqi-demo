@@ -1,16 +1,16 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum } from './util.js?v=202612011716-6e77bc';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612011716-6e77bc';
-import { Assets } from './assets.js?v=202612011716-6e77bc';
-import { Stage } from './render/stage.js?v=202612011716-6e77bc';
-import { AudioEngine } from './audio/engine.js?v=202612011716-6e77bc';
-import { UI } from './ui/ui.js?v=202612011716-6e77bc';
-import { Input } from './ui/input.js?v=202612011716-6e77bc';
-import { GameState } from './game/state.js?v=202612011716-6e77bc';
-import { Director } from './game/director.js?v=202612011716-6e77bc';
-import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString } from './game/telemetry.js?v=202612011716-6e77bc';
-import { buildProgress } from './game/progress.js?v=202612011716-6e77bc';
+import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612012155-b363fd';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612012155-b363fd';
+import { Assets } from './assets.js?v=202612012155-b363fd';
+import { Stage } from './render/stage.js?v=202612012155-b363fd';
+import { AudioEngine } from './audio/engine.js?v=202612012155-b363fd';
+import { UI } from './ui/ui.js?v=202612012155-b363fd';
+import { Input } from './ui/input.js?v=202612012155-b363fd';
+import { GameState } from './game/state.js?v=202612012155-b363fd';
+import { Director } from './game/director.js?v=202612012155-b363fd';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612012155-b363fd';
+import { buildProgress } from './game/progress.js?v=202612012155-b363fd';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
@@ -24,9 +24,11 @@ const DEFAULT_HOOK = [
 
 // 加载分段打点（performance.mark，测加载时间用；不上报）：yq:boot 模块全部就绪开始执行、yq:data 剧情与素材清单到齐、yq:title 标题页出现
 const mark = n => { try { performance.mark(n); } catch (e) { /* */ } };
+const markMs = n => { try { const m = performance.getEntriesByName(n, 'mark')[0]; return m ? Math.round(m.startTime) : null; } catch (e) { return null; } };
 
 async function boot() {
   mark('yq:boot');
+  rtBuffer();
   const params = parseParams();
   if (params.reset) GameState.wipe();
   initTelemetry({ canvas: document.getElementById('gl') });    // 尽早：加载阶段的报错也记得到
@@ -154,7 +156,7 @@ async function boot() {
   requestAnimationFrame(loop);
 
   // ------------------------------------------------------------ 标题页
-  let titleShown = false;
+  let titleShown = false, prefetchTimer = 0;
   async function toTitle() {
     setInGame(false);
     flow.abort();
@@ -202,14 +204,23 @@ async function boot() {
       hook: story.meta.hook || DEFAULT_HOOK,
       // 封面题签（时间地点），没有就不显示
       caption: (story.raw.cover && typeof story.raw.cover.caption === 'string' && story.raw.cover.caption.trim()) || null,
-      save: sc ? `续 · 第${cnNum(sc.n)}场　${sc.title}` : null,
+      save: sc ? `续　第${cnNum(sc.n)}场　${sc.title}` : null,
       credit: story.meta.credit || '',
     }, unlock);
     // 标题页可以点了：第一次带首屏用时（从开始打开页面算起）
     // 显卡串只在第一次带（用游戏已有的 WebGL 上下文取，不另建）
     if (!titleShown) mark('yq:title');
-    track('title', titleShown ? { again: 1 } : { loadMs: Math.round(performance.now()), gpu: gpuString(stage.renderer.getContext()) });
+    // 第一次：带首屏分解——boot 模块全部就绪、data 剧情与素材清单到齐、shown 标题页出现（都是从打开页面算起的毫秒），
+    // 以及封面出现前的请求汇总 rq / rd / rb / rc（见 telemetry.js rtSummary）
+    // cb：高潮镜头缓冲策略开关是否打开（1 / 0，见 util.js clipBufferOn）
+    track('title', titleShown ? { again: 1 } : Object.assign({ loadMs: Math.round(performance.now()), gpu: gpuString(stage.renderer.getContext()), boot: markMs('yq:boot'), data: markMs('yq:data'), shown: markMs('yq:title'), cb: clipBufferOn() ? 1 : 0 }, rtSummary()));
     titleShown = true;
+    // 封面停留期间先下「将要进入的那一节」的素材（只这一节，约 2MB，不下整场）：有存档时是存档所在那一节。
+    // 等 1.5 秒再开始，让封面自己的标题字和皮肤图先下完；这期间已经点进去了就不下（导演自己会等这一节）
+    const target = run ? state.resolveEntry(run.beat, run.selected) : story.start;
+    const tb = story.beat(target);
+    clearTimeout(prefetchTimer);
+    if (tb) prefetchTimer = setTimeout(() => { if (director.phase === 'title') assets.preloadBeat(story, tb.scene, target, run ? run.selected : {}); }, 1500);
     const choice = await titleP;
     stage.fxs.vignetteOverride = null;
     stage.fxs.bgDimTarget = 1;

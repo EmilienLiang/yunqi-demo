@@ -2,8 +2,8 @@
 //  - 底图：3:4，按屏高铺满（略带余量），左右余量给环顾与视差；
 //    着色器里按 manifest 的 lights 让光源周围的墙面随火苗一起呼吸。
 //  - 光效：烛火/灯笼/窗光的加色辉光与闪烁；窗光里放一团尘埃。
-import { fbm1, hexToRGB, noise1 } from '../util.js?v=202612011716-6e77bc';
-import { makeMotes } from './particles.js?v=202612011716-6e77bc';
+import { fbm1, hexToRGB, noise1 } from '../util.js?v=202612012155-b363fd';
+import { makeMotes } from './particles.js?v=202612012155-b363fd';
 const T = window.YQThree;
 
 export const PLATE_H = 1.07;           // 底图世界高度（屏高 = 1，留 7% 余量给俯仰与手持）

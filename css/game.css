@@ -278,7 +278,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .chap button .p { flex: 0 1 auto; max-width: 40%; min-width: 0; text-align: right; font-size: calc(var(--u) * 11); line-height: 1.45; letter-spacing: .1em; color: rgba(246, 239, 226, .45); }
 .chap button.lock { pointer-events: none; }
 .chap button.lock .t, .chap button.lock .n { color: rgba(246, 239, 226, .22); }
-.chap button.cur .t::after { content: " ·此处"; color: var(--cinnabar); font-size: .75em; }
+.chap button.cur .t::after { content: "　此处"; color: var(--cinnabar); font-size: .75em; }
 
 #confirm { inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 6, 5, .6); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 10; }
 #confirm.on { opacity: 1; pointer-events: auto; }
@@ -353,7 +353,20 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 /* 封面题签（时间地点）：引文右侧最先读到的一列小金字，比引文低一格起，先于引文展开 */
 #title .hook p.cap { font-size: calc(var(--u) * 10.5); letter-spacing: .3em; line-height: 1; margin: calc(var(--u) * 13) calc(var(--u) * 5) 0 calc(var(--u) * 3); color: #E8D3A2; transition-delay: .25s;
   text-shadow: 0 0 2px rgba(0, 0, 0, .9), 0 1px 5px rgba(0, 0, 0, .85), 0 0 12px rgba(0, 0, 0, .55); }
-/* 竖排里的间隔点：一粒小金点（字符「·」竖排时偏位、连同空格会拉出大空当） */
+/* 并列几段之间的细短线（代替间隔号；js/ui/ui.js sepHTML）：一条约 0.6 字长的细线，颜色随文字、两端淡出；
+   用逻辑尺寸，横排里是横线、竖排（场卡、封面）里自动变成竖线。边距写成 margin-inline-start / -end 两条而不是合写的 margin-inline：
+   合写的写法 iOS 14.5 以下不认，短线会贴住两边的字 */
+/* 前一个字后面带着字距（letter-spacing），短线后面不带：前边距减去所在处的字距（--ls），两边看起来等距 */
+.sep { display: inline-block; inline-size: .62em; block-size: 1px; margin-inline-start: calc(.5em - var(--ls, 0em)); margin-inline-end: .5em; vertical-align: middle; opacity: .75;
+  background: linear-gradient(to right, transparent, currentColor 28%, currentColor 72%, transparent); }
+/* 竖排的地方（场卡、封面引文、结局卡右上的小字）：渐变改成上下方向 */
+#card .sep, #title .hook .sep, #endcard .kicker .sep { background: linear-gradient(to bottom, transparent, currentColor 28%, currentColor 72%, transparent); }
+@media (max-resolution: 1.5dppx) { .sep { block-size: 1.5px; } }
+#caption .t { --ls: .4em; } #card .act, #endcard .kicker { --ls: .5em; } #card .place { --ls: .45em; } .chap h3 { --ls: .35em; } .chap button .p { --ls: .1em; } #title .hook p.cap { --ls: .3em; }
+/* 开场题签里的短线和两侧金线同色同质感 */
+#caption .sep { opacity: 1; background: linear-gradient(to right, rgba(227, 194, 126, 0), rgba(227, 194, 126, .85) 28%, rgba(227, 194, 126, .85) 72%, rgba(227, 194, 126, 0));
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .75)) drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); }
+/* 竖排里的间隔点（旧写法，已不用：封面题签的间隔改用 .sep 竖线） */
 #title .hook p.cap .d { display: inline-block; width: calc(var(--u) * 3); height: calc(var(--u) * 3); margin: calc(var(--u) * 6) 0 calc(var(--u) * 9); border-radius: 50%; background: #E8D3A2; vertical-align: middle; box-shadow: 0 0 3px rgba(0, 0, 0, .8); }
 #title.on .hook p { clip-path: inset(0 0 0 0); }
 /* 封面底部：底图在 87%–96% 高处有一支金簪（花头在横向 37%–58%），其上是带金线的红绸。

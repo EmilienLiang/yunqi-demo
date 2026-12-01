@@ -13,10 +13,15 @@
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
 //   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
 //   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort } from '../util.js?v=202612011716-6e77bc';
-import { track, beatEnter, note, playSec, pctOf, setInGame } from './telemetry.js?v=202612011716-6e77bc';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612012155-b363fd';
+import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612012155-b363fd';
 
 const LOG = '[云绮传]';
+/** 一场进场后，后台先缓冲本场最先播的高潮镜头，最多等这么久（毫秒）再接着下本场其余各节 */
+const CLIP_PRIME_MAX_MS = 15000;
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+// iOS 上浏览器不按 preload 提前缓冲视频（要等 play() 才下），开播前等缓冲只会白等：iOS 不等，照原来边下边播
+const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1));
 /**
  * 无声旁白（line.notes）的节奏，单位秒，按游戏时间计（?speed 会等比缩短）：
  *   每屏停留 = base + perChar × 字数（汉字与字母数字，不算标点），不少于 min；
@@ -96,6 +101,7 @@ export class Director {
     if (this.promptCtrl) { this.promptCtrl.hide(); this.promptCtrl = null; }
     if (this.choiceCtrl) { this.choiceCtrl.leave(); this.choiceCtrl = null; }
     this.ticks.clear();
+    this.restGen = (this.restGen || 0) + 1;     // 后台预载（loadRest）停下
     this.input.expectSwipe = null;
     this.obsQueue = [];
     this.pendingClip = null;
@@ -141,19 +147,33 @@ export class Director {
     this.setPhase('enter', { trans, scene: beat.scene });
     this.ui.showSeal(true);
 
-    let preload = Promise.resolve();
+    // 只等要进的这一节的素材（底图、人物静帧、手、镜、配音）；本场其余各节在进场后由 loadRest 在后台接着下。
+    // 封面期间先下过、或后台已经下好的直接就绪。没到齐时显示「入戏中」（等超过 LOAD_HINT_MS 才出现），到齐才演，不缺着显示。
+    // 续玩、场次跳转、重玩进的不是一场的第一节时，等的也是要进的这一节。
+    const sel = this.state.run.selected;
     const loadT0 = performance.now();
-    if (sceneChanged) {
-      this.ui.loading(true, 0);
+    let pre = this.assets.preloadBeat(S, beat.scene, id, sel);
+    const waiting = pre.ready < pre.total;
+    if (waiting) {
+      pre = this.assets.preloadBeat(S, beat.scene, id, sel, p => this.ui.loading(true, p));
+      this.ui.loading(true, pre.ready / Math.max(1, pre.total));
       this.loading = true;
-      preload = this.assets.preloadScene(S, beat.scene, this.state.run.selected, p => this.ui.loading(true, p));
     }
+    let loadDone = waiting ? 0 : loadT0;
+    const preload = pre.promise.then(v => { loadDone = performance.now(); return v; });
     const s0 = (beat.steps || [])[0];
     const setup = async () => {
       try { await this.race(preload); } finally { this.loading = false; }
       this.ui.loading(false);
-      // 到达新的一场：带本场预载用时
-      if (sceneChanged) track('scene', { n: beat.scene, beat: id, loadMs: Math.round(performance.now() - loadT0), pct: pctOf(id) });
+      const waitMs = Math.round((loadDone || performance.now()) - loadT0);
+      // 首次点按「解锁」高潮镜头后摘掉了它的地址（不和本场预载、也不和本场第一节里的镜头抢带宽）：
+      // 进到本场第二节以后再放回去缓冲（和原来一样提前缓冲好，只是挪后了）
+      if (!sceneChanged && st.clip && st.clip.resumePreload) st.clip.resumePreload();
+      // 到达新的一场：带进场等待用时（scope=beat：只等进场这一节；ready：进场时这一节的素材已就绪的比例，封面先下的效果）
+      // rq / rb 等：这次等待期间发出的请求（见 telemetry.js rtSummary；后台预载与媒体流也在其中）
+      if (sceneChanged) track('scene', Object.assign({ n: beat.scene, beat: id, loadMs: waitMs, pct: pctOf(id), scope: 'beat', ready: Math.round(pre.ready / Math.max(1, pre.total) * 100) / 100 }, rtSummary(loadT0, performance.now())));
+      // 节与节之间被素材卡住：超过提示阈值才记
+      else if (waitMs >= LOAD_HINT_MS) track('wait', { beat: id, scene: beat.scene, ms: waitMs, pct: pctOf(id) });
       const owner = 'scene:' + beat.scene;
       st.setOwner(owner);
       if (sceneChanged) {
@@ -190,6 +210,7 @@ export class Director {
         this.applyStage(s0.stage, true, 'visual');
         this.preApplied = s0;
       }
+      if (sceneChanged) this.loadRest(S, beat.scene, id, sel);     // 不等：后台进行
     };
 
     if (withCard || closed || trans === 'card' || trans === 'eye_open') {
@@ -244,6 +265,31 @@ export class Director {
     this.ui.caption(text);
     // 游戏时钟计时（暂停菜单时停住）；被打断（跳转/回标题）时 cleanupTransient 已经收掉
     this.wait(NOTE_TIME.caption).then(() => this.ui.caption(null, text), () => {});
+  }
+
+  /**
+   * 进场后在后台接着下（不阻塞演出）：先整段缓冲本场（从进场这一节起）最先播的高潮镜头（最多等 CLIP_PRIME_MAX_MS），
+   * 再按顺序一节一节下本场其余各节的素材（进场这一节之后的先下）。换场、跳转、回标题时停下。
+   */
+  async loadRest(S, n, entryId, sel) {
+    const gen = this.restGen = (this.restGen || 0) + 1;
+    const alive = () => gen === this.restGen && this.sceneN === n;
+    const bids = S.beatsOfScene(n);
+    const from = Math.max(0, bids.indexOf(entryId));
+    let clip = null;
+    for (const bid of bids.slice(from)) {
+      const c = ((S.beat(bid) || {}).steps || []).find(x => x.t === 'clip' && this.assets.clip(x.clip));
+      if (c) { clip = this.assets.clip(c.clip); break; }
+    }
+    try {
+      if (clip && clip.src && this.stage.clip && this.stage.clip.smart && this.stage.clip.prime) {
+        await Promise.race([this.stage.clip.prime(this.assets.url(clip.src)), sleepMs(CLIP_PRIME_MAX_MS)]);
+      }
+      for (const bid of [...bids.slice(from + 1), ...bids.slice(0, from)]) {
+        if (!alive()) return;
+        await this.assets.preloadBeat(S, n, bid, sel).promise;
+      }
+    } catch (e) { /* 后台预载失败不影响演出（用到时会再取） */ }
   }
 
   pendingClipFor(beat) {
@@ -345,6 +391,7 @@ export class Director {
     const deferred = [];
     if (this.pendingClip && this.pendingClip.lineId === line.id) {
       const pc = this.pendingClip; this.pendingClip = null;
+      await this.clipReady(pc.clip);
       clipRun = this.runClip(pc.clip);
       ui.shade(true);
     }
@@ -685,8 +732,26 @@ export class Director {
     if (!this.assets.clip(step.clip)) { this.warnOnce('clip:' + step.clip, `高潮镜头缺失，跳过：${step.clip}`, true); return; }
     if (step.with) { this.pendingClip = { clip: step.clip, lineId: step.with }; return; }   // 下一句开始时一起播
     this.ui.clearSubs(); this.ui.shade(false);
+    await this.clipReady(step.clip);
     this.audio.duck(true);
     try { await this.race(this.runClip(step.clip).promise); } finally { this.audio.duck(false); }
+  }
+
+  /**
+   * 高潮镜头开播前：缓冲还不够播完（慢网、玩家点得快）就先等一等，显示「入戏中」（超过 LOAD_HINT_MS 才出现），
+   * 不让它播到一半卡住、被超时截断。缓冲够了（或 8 秒上限、或 2.5 秒没有新数据）就播。等待超过阈值记一条埋点 wait（带 clip）。
+   * iOS 不等（见 IOS）。
+   */
+  async clipReady(id) {
+    const meta = this.assets.clip(id), c = this.stage.clip;
+    if (IOS || !meta || !meta.src || !c || !c.smart || !c.bufferFor) return;
+    const ready = c.bufferFor(this.assets.url(meta.src));
+    if (ready === true) return;
+    const t0 = performance.now();
+    this.ui.loading(true); this.loading = true;
+    try { await this.race(ready); } finally { this.loading = false; this.ui.loading(false); }
+    const ms = Math.round(performance.now() - t0);
+    if (ms >= LOAD_HINT_MS) track('wait', { beat: this.beatId, scene: this.sceneN, ms, clip: id, pct: pctOf(this.beatId) });
   }
 
   // ================================================================ 动作（推进）
@@ -811,7 +876,7 @@ export class Director {
     st.chars.clear(true); st.hand.set(null); st.hand.dk.v = 0; st.mirror.set(null);
     const fb = rule.fallback || {};
     const title = end ? end.title : (fb.title || S.meta.title || '云绮传');
-    const card = ui.endCard({ title, kicker: (end && end.kicker) || S.meta.endingKicker || '寿宴前夜 · 待续', tokens: this.state.run.tokens, seen: this.state.meta.endings, total: S.endings.length || 4 });
+    const card = ui.endCard({ title, kicker: (end && end.kicker) || S.meta.endingKicker || '寿宴前夜│待续', tokens: this.state.run.tokens, seen: this.state.meta.endings, total: S.endings.length || 4 });
     this.setPhase('endcard', { ending: end ? idx : null });
     setInGame(false);                    // 结局卡上不再计有效游玩时间
     await this.wait(1.4);

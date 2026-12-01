@@ -1,6 +1,6 @@
 // 近景层：第一人称的手、镜中倒影、全屏高潮镜头（clip）。
-import { ease } from '../util.js?v=202612011716-6e77bc';
-import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202612011716-6e77bc';
+import { ease, clipBufferOn } from '../util.js?v=202612012155-b363fd';
+import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202612012155-b363fd';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -224,6 +224,7 @@ export class MirrorLayer {
 export class ClipLayer {
   constructor(group, { assets, tweens, audio }) {
     this.assets = assets; this.tw = tweens; this.audio = audio;
+    this.smart = clipBufferOn();   // 缓冲策略开关（见 util.js clipBufferOn）：关着时 park / prime / bufferFor / resumePreload 都不起作用
     this.u = { uTex: { value: null }, uAlpha: { value: 0 }, uScale: { value: new T.Vector2(1, 1) } };
     this.mat = new T.ShaderMaterial({ vertexShader: PLAIN_VS, fragmentShader: CLIP_FS, uniforms: this.u, transparent: true, depthTest: false, depthWrite: false, premultipliedAlpha: true });
     this.geo = new T.PlaneGeometry(1, 1);
@@ -249,11 +250,87 @@ export class ClipLayer {
     }
     if (!firstUrl) return;
     if (!this.el.getAttribute('src')) this.el.src = firstUrl;
+    this.blessUrl = this.el.getAttribute('src');
     try {
       this.audio.setRouteGain(this.routed, 0);
       const p = this.el.play();
-      if (p && p.then) p.then(() => { this.el.pause(); this.el.currentTime = 0; this.audio.setRouteGain(this.routed, 1); }).catch(() => { this.audio.setRouteGain(this.routed, 1); });
+      if (p && p.then) p.then(() => { this.el.pause(); this.el.currentTime = 0; this.audio.setRouteGain(this.routed, 1); if (this.smart) this.park(); }).catch(() => { this.audio.setRouteGain(this.routed, 1); if (this.smart) this.park(); });
     } catch (e) { /* */ }
+  }
+
+  /**
+   * 解锁播完一下就把地址摘掉，停止整段缓冲：首次点按紧接着就是第一场的预载，慢网络下这段高潮镜头（2.7MB）
+   * 会和预载抢带宽，第一场进场因此多等约 3 秒（350ms/5Mbit 模拟：16.2 → 13.4 秒）。
+   * 元素已经在手势里播放过（iOS 的解锁跟着元素走，不跟地址），之后换回地址照样能带声播放。
+   * 只摘解锁用的那段：已经被 prime() 换成本场要先播的镜头、或正在播镜头时不摘。
+   */
+  park() {
+    if (this.playing || !this.el) return;
+    const src = this.el.getAttribute('src');
+    if (!src || src !== this.blessUrl || this.primed) return;
+    this.parked = src;
+    this.el.removeAttribute('src');
+    try { this.el.load(); } catch (e) { /* */ }
+  }
+  /**
+   * 提前缓冲一段镜头（导演在一场的进场素材到齐后，对本场最先播的那段调用）：元素空闲时换上地址整段缓冲。
+   * 解锁用的那段还挂着没摘时记为「摘下」，以后由 resumePreload 放回。
+   * 返回 Promise：缓冲到结尾（或出错、被换掉）时 resolve（true = 缓冲完）；调用方自己加超时。
+   */
+  prime(url) {
+    if (!this.smart || !url || this.playing) return Promise.resolve(false);
+    if (!this.el) { this.el = makeVideo(url); watchMedia(this.el, this.assets, 'clip', { shouldPlay: () => this.playing }); }
+    const el = this.el, cur = el.getAttribute('src');
+    if (cur && cur === this.blessUrl && cur !== url && !this.parked) this.parked = cur;
+    if (this.parked === url) this.parked = null;
+    this.primed = url;
+    if (cur !== url) el.src = url;
+    return new Promise(res => {
+      let done = false;
+      const fin = ok => { if (done) return; done = true; for (const [k, f] of evs) el.removeEventListener(k, f); res(ok); };
+      const full = () => { try { const b = el.buffered, d = el.duration; if (d && b.length && b.end(b.length - 1) >= d - 0.3) fin(true); } catch (e) { /* */ } };
+      const evs = [['progress', full], ['suspend', full], ['canplaythrough', full], ['loadeddata', full], ['error', () => fin(false)],
+        ['emptied', () => { if (el.getAttribute('src') !== url) fin(false); }]];
+      for (const [k, f] of evs) el.addEventListener(k, f);
+      full();
+    });
+  }
+  /**
+   * 开播前确认缓冲：元素上不是这段就先换上（同 prime）。已经够播完返回 true；否则返回 Promise，
+   * 缓冲到可以一口气播完（readyState 4 或缓冲到结尾）、或 8 秒上限、或 2.5 秒没有新数据时 resolve。
+   */
+  bufferFor(url) {
+    if (!this.smart || this.playing) return true;
+    if (!this.el || this.el.getAttribute('src') !== url) this.prime(url);
+    const el = this.el;
+    const enough = () => {
+      try {
+        if (el.readyState >= 4) return true;
+        const b = el.buffered, d = el.duration;
+        return !!(d && b.length && b.end(b.length - 1) >= d - 0.3);
+      } catch (e) { return false; }
+    };
+    if (enough()) return true;
+    return new Promise(res => {
+      const t0 = performance.now();
+      let last = t0;
+      const evs = ['progress', 'canplaythrough', 'loadeddata', 'suspend', 'error'];
+      const fin = () => { clearInterval(iv); evs.forEach(e => el.removeEventListener(e, onEv)); res(); };
+      const tick = () => { const n = performance.now(); if (enough() || n - t0 > 8000 || n - last > 2500) fin(); };
+      const onEv = () => { last = performance.now(); tick(); };
+      const iv = setInterval(tick, 200);
+      evs.forEach(e => el.addEventListener(e, onEv));
+    });
+  }
+
+  /**
+   * 进到一场的第二节以后调用：把解锁时摘掉的那段放回去缓冲（原来解锁时就整段缓冲，现在挪到预载和本场首段镜头之后）。
+   * 元素正在播、或提前缓冲的镜头还没播到时先不换，下一节再试。
+   */
+  resumePreload() {
+    if (!this.smart || !this.parked || !this.el || this.playing || this.primed) return;
+    if (this.el.getAttribute('src') !== this.parked) this.el.src = this.parked;
+    this.parked = null;
   }
 
   /** 播放；返回在播完或被跳过后 resolve 的 Promise。skipSignal 可提前结束。 */
@@ -265,6 +342,8 @@ export class ClipLayer {
     const el = this.el;
     const wantSound = meta.audio !== false && !meta.audioSrc && !!this.blessed && !this.audio.muted;
     el.muted = !wantSound;
+    if (this.parked === url) this.parked = null;          // 正要播的就是摘掉的那段：不用再放回
+    this.primed = null;                                    // 提前缓冲的那段播到了（或被别的镜头占用了）
     if (el.getAttribute('src') !== url) { el.src = url; }
     el.loop = false;
     el.playbackRate = Math.min(4, speed);

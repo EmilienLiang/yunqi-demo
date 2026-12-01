@@ -1,7 +1,19 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc, cnNum, sleep } from '../util.js?v=202612011716-6e77bc';
-import { paperTexture, inkTexture } from './textures.js?v=202612011716-6e77bc';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612012155-b363fd';
+
+// ---------------------------------------------------------------- 间隔号
+// 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
+// 字段间用空格，横排分隔线写「 - 」，竖排写「│」）；制作数据里的地点名仍有间隔号，所以显示这一层照旧兜底。
+//   noDots：间隔号换成全角空格（标签与内容之间、两句说明之间）；本文件的 esc 一律先过它，模板里的文字都不会带出间隔号；
+//   sepHTML：并列的几段（时间地点题签、地点、结局卡小字）之间画一条细短线（.sep：横排横线、竖排竖线），返回 HTML。
+//            认三种写法：间隔号、两边带空格的横杠「 - 」、竖杠「│」。全角空格不动，照样显示成空格（幕名「第一幕　死人自己开门」）。
+const DOTS = /\s*[·•・‧∙･]\s*/g;
+const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
+export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
+export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
+const esc = s => esc0(noDots(s));
+import { paperTexture, inkTexture } from './textures.js?v=202612012155-b363fd';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -286,7 +298,7 @@ export class UI {
     tag.classList.remove('self');
     if (kind === 'speech') {
       tag.innerHTML = `<i class="rule"></i><span class="name">${esc(name)}</span>${offscreen ? '<span class="off">（门外）</span>' : ''}<i class="rule r"></i>`;
-      if (offscreen) tag.querySelector('.off').textContent = typeof offscreen === 'string' ? `（${offscreen}）` : '（画外）';
+      if (offscreen) tag.querySelector('.off').textContent = typeof offscreen === 'string' ? `（${noDots(offscreen)}）` : '（画外）';
       tag.classList.add('on');
     } else if (kind === 'self') {
       tag.innerHTML = `<span class="name">我</span>`;
@@ -329,7 +341,7 @@ export class UI {
     const seg = el('span', 'seg');
     const lines = breakSub(text, this.subMaxChars());
     if (lines.length > 1) { for (const ln of lines) seg.appendChild(el('span', 'ln', esc(ln))); seg.classList.add('ml'); }
-    else seg.textContent = text;
+    else seg.textContent = noDots(text);
     t.appendChild(seg);
   }
   clearSubs() {
@@ -408,7 +420,8 @@ export class UI {
   caption(text, only) {
     const c = this.el.caption;
     if (text) {
-      this.el.captionT.textContent = text;
+      this.el.captionT.innerHTML = sepHTML(text);
+      this.el.caption.setAttribute('aria-label', noDots(text));
       c.classList.remove('on'); void c.offsetHeight; c.classList.add('on');
       this.captionText = text;
     } else if (only == null || this.captionText === only) {
@@ -417,7 +430,7 @@ export class UI {
     }
   }
   echo(flag) {
-    if (flag) { this.el.echoF.textContent = flag; this.el.echo.classList.add('on'); }
+    if (flag) { this.el.echoF.textContent = noDots(flag); this.el.echo.classList.add('on'); }
     else this.el.echo.classList.remove('on');
   }
 
@@ -433,7 +446,7 @@ export class UI {
     } else if (kind === 'swipe') {
       g.innerHTML = `<i class="rail"></i><i class="dot"></i>`;
     } else g.innerHTML = `<i class="dot"></i>`;
-    this.el.verb.textContent = label || '继续';
+    this.el.verb.textContent = noDots(label) || '继续';
     this.el.hint.textContent = HINT[gesture] || '轻点';
     void p.offsetWidth;
     p.classList.add('on');
@@ -484,7 +497,7 @@ export class UI {
 
   token(flag) {
     const t = this.el.toast;
-    this.el.toastF.textContent = flag;
+    this.el.toastF.textContent = noDots(flag);
     t.classList.remove('on'); void t.offsetWidth;
     t.classList.add('on');
     this.sfx('ui_token');
@@ -597,7 +610,7 @@ export class UI {
       const total = Math.max(story.flags.length, 1);
       // 只数当前数据里有的信物（老存档里改了名的旧信物名不计入，也不显示）
       const seenN = story.flags.filter(f => seen.has(f)).length, nowN = story.flags.filter(f => now.has(f)).length;
-      const sub = `本局 ${nowN} 件 · 历来 ${seenN}/${story.meta.tokenTotal || total}`;
+      const sub = `本局 ${nowN} 件　历来 ${seenN}/${story.meta.tokenTotal || total}`;
       head += `<small>${sub}</small>`;
       body = '<div class="tokens">' + story.flags.map(f => {
         if (now.has(f)) return `<div class="tk now"><span>${esc(f)}</span></div>`;
@@ -612,9 +625,9 @@ export class UI {
       let lastAct = -1;
       body = '<div class="chap">';
       for (const sc of story.scenes) {
-        if (sc.act !== lastAct) { lastAct = sc.act; body += `<h3>${esc(story.actTitle(sc.act))}</h3>`; }
+        if (sc.act !== lastAct) { lastAct = sc.act; body += `<h3>${sepHTML(story.actTitle(sc.act))}</h3>`; }
         const ok = reached.has(sc.n);
-        body += `<button data-n="${sc.n}" class="${ok ? '' : 'lock'} ${sc.n === curScene ? 'cur' : ''}"><span class="n">第${cnNum(sc.n)}场</span><span class="t">${ok ? esc(sc.title) : '未至'}</span><span class="p">${ok ? esc(sc.place || '') : ''}</span></button>`;
+        body += `<button data-n="${sc.n}" class="${ok ? '' : 'lock'} ${sc.n === curScene ? 'cur' : ''}"><span class="n">第${cnNum(sc.n)}场</span><span class="t">${ok ? esc(sc.title) : '未至'}</span><span class="p">${ok ? sepHTML(sc.place || '') : ''}</span></button>`;
       }
       body += '</div>';
     }
@@ -658,7 +671,7 @@ export class UI {
     }
   }
   confirm(text, cb) {
-    $('p', this.el.confirm).textContent = text;
+    $('p', this.el.confirm).textContent = noDots(text);
     this.confirmCb = cb;
     this.el.confirm.classList.add('on');
   }
@@ -667,9 +680,10 @@ export class UI {
   // ================================================================ 换场题卡
   async card({ act, title, place, n }, hold = 1.6, wait = s => sleep(s * 1000)) {
     const c = this.el.card;
-    $('.act', c).textContent = act || '';
-    $('.title', c).textContent = title || '';
-    $('.place', c).textContent = place || '';
+    // 场卡竖排：地点「将军府 · 喜房」里的间隔号画成竖的细短线；幕名在文档里用全角空格（「第一幕　死人自己开门」），照原样显示
+    $('.act', c).innerHTML = sepHTML(act || '');
+    $('.title', c).textContent = noDots(title || '');
+    $('.place', c).innerHTML = sepHTML(place || '');
     $('.num', c).textContent = n ? `第${cnNum(n)}场` : '';
     c.classList.remove('out');
     void c.offsetWidth;
@@ -686,10 +700,10 @@ export class UI {
     const E = this.el.end;
     E.className = '';
     E.innerHTML = `
-      <div class="top"><span class="kicker">${esc(kicker || '寿宴前夜 · 待续')}</span><h1>${esc(title)}</h1><span class="stamp">待续</span></div>
+      <div class="top"><span class="kicker">${sepHTML(kicker || '寿宴前夜│待续')}</span><h1>${esc(title)}</h1><span class="stamp">待续</span></div>
       <div class="text"></div>
       <div class="foot">
-        <div class="lbl">本局信物<b>${(tokens || []).length} 件${(tokens || []).length > 6 ? ' · 左右滑动' : ''}</b></div>
+        <div class="lbl">本局信物<b>${(tokens || []).length} 件${(tokens || []).length > 6 ? '　左右滑动' : ''}</b></div>
         <div class="mine">${(tokens || []).map(t => `<span>${esc(t)}</span>`).join('') || '<span>无</span>'}</div>
         <div class="stat">此夜见闻 ${seen.length}/${total}　${Array.from({ length: total }, (_, i) => `<i class="${seen.includes(i) ? 'got' : ''}"></i>`).join('')}</div>
         <div class="btns"><button class="btn-seal" data-a="again">重读本篇</button><button class="btn-line" data-a="tokens">查看信物</button></div>
@@ -708,7 +722,7 @@ export class UI {
       if (E.scrollHeight > E.clientHeight + 1) E.classList.add('dense2');
     };
     return {
-      line: text => { const p = el('p'); p.textContent = text; $('.text', E).appendChild(p); fit(); },
+      line: text => { const p = el('p'); p.textContent = noDots(text); $('.text', E).appendChild(p); fit(); },
       foot: () => { E.classList.add('foot-on'); fit(); },
     };
   }
@@ -724,7 +738,7 @@ export class UI {
     T.innerHTML = `<div class="veil"></div>
       ${logo ? `<img class="logo" src="${esc(logo)}" alt="云绮传">` : '<div class="logo text">云绮传</div>'}
       <span class="seal-mark">绮</span>
-      <div class="hook">${caption ? `<p class="cap" aria-label="${esc(caption)}">${caption.split(/\s*[·・•]\s*/).map(esc).join('<i class="d"></i>')}</p>` : ''}${cols.map((l, i) => `<p style="transition-delay:${(0.5 + (caption ? 0.4 : 0) + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
+      <div class="hook">${caption ? `<p class="cap" aria-label="${esc(caption)}">${sepHTML(caption)}</p>` : ''}${cols.map((l, i) => `<p style="transition-delay:${(0.5 + (caption ? 0.4 : 0) + i * 0.55).toFixed(2)}s">${esc(l)}</p>`).join('')}</div>
       <div class="enter"><i class="ink"></i>${save ? `<div class="cont">${esc(save)}</div>` : ''}<div class="go">${save ? '点按继续' : '点按进入'}</div></div>
       ${save ? '<button class="restart" data-a="new">从头开始</button>' : ''}
       ${credit ? `<div class="credit">${esc(credit)}</div>` : ''}`;
@@ -747,10 +761,18 @@ export class UI {
     });
   }
 
+  /**
+   * 「入戏中」加载提示：等待超过 LOAD_HINT_MS 才出现（短的等待不闪）；进度回调反复调用时不重新计时。
+   * loading(false) 立即收起。p 为 0..1 的进度（不给就不动进度条）。
+   */
   loading(on, p) {
-    clearTimeout(this.loadTimer);
-    if (on) this.loadTimer = setTimeout(() => this.el.loading.classList.add('on'), 350);
-    else this.el.loading.classList.remove('on');
+    const L = this.el.loading;
+    if (on) {
+      if (!this.loadTimer && !L.classList.contains('on')) this.loadTimer = setTimeout(() => { this.loadTimer = 0; L.classList.add('on'); }, LOAD_HINT_MS);
+    } else {
+      clearTimeout(this.loadTimer); this.loadTimer = 0;
+      L.classList.remove('on');
+    }
     if (p != null) this.el.loadBar.style.width = Math.round(p * 100) + '%';
   }
 }

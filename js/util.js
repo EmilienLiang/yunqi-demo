@@ -1,6 +1,24 @@
 // 通用小工具：数学、缓动、补间、可取消的等待（Flow）、字幕拆分与估时。
 
+/** 等素材时「入戏中」提示出现前的宽限（毫秒）：短于它的等待不闪提示；节与节之间等待超过它才记一条埋点 wait */
+export const LOAD_HINT_MS = 400;
 export const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+/**
+ * 高潮镜头缓冲策略开关：解锁后摘掉地址停止缓冲（park / resumePreload）、每场最先播的镜头优先缓冲（prime）、开播前等缓冲（clipReady）。
+ * 这几项只能在 iPhone 真机上确认，放在开关后面：
+ *   地址参数 ?clipbuf=1 / ?clipbuf=0 优先（对照用，算调试访问）；
+ *   其次发布包里的 YQ_CONFIG.clipBuffer（release.py --clip-buffer 写入 true）；
+ *   预览通道（deploy_tos.py --prefix 上传，页面里有 YQ_CHANNEL）默认开；其余默认关——关着时镜头的下载与播放和 202612011716 线上版本一致。
+ */
+export function clipBufferOn() {
+  try {
+    const q = new URLSearchParams(location.search).get('clipbuf');
+    if (q === '1' || q === '0') return q === '1';
+    const c = window.YQ_CONFIG && window.YQ_CONFIG.clipBuffer;
+    if (typeof c === 'boolean') return c;
+    return !!window.YQ_CHANNEL;
+  } catch (e) { return false; }
+}
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
