@@ -1,6 +1,6 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612012155-b363fd';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612012319-b79eba';
 
 // ---------------------------------------------------------------- 间隔号
 // 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
@@ -13,7 +13,7 @@ const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
 export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
 export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
 const esc = s => esc0(noDots(s));
-import { paperTexture, inkTexture } from './textures.js?v=202612012155-b363fd';
+import { paperTexture, inkTexture } from './textures.js?v=202612012319-b79eba';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -764,11 +764,13 @@ export class UI {
   /**
    * 「入戏中」加载提示：等待超过 LOAD_HINT_MS 才出现（短的等待不闪）；进度回调反复调用时不重新计时。
    * loading(false) 立即收起。p 为 0..1 的进度（不给就不动进度条）。
+   * 提示出现的那一刻先收掉还留在屏上的上一句字幕和说话人标签：提示和字幕在同一块位置，不收会叠在一起
+   *（一节的最后一句字幕会留到下一节开演；节与节之间、镜头开播前等素材时就会碰上）。
    */
   loading(on, p) {
     const L = this.el.loading;
     if (on) {
-      if (!this.loadTimer && !L.classList.contains('on')) this.loadTimer = setTimeout(() => { this.loadTimer = 0; L.classList.add('on'); }, LOAD_HINT_MS);
+      if (!this.loadTimer && !L.classList.contains('on')) this.loadTimer = setTimeout(() => { this.loadTimer = 0; this.clearSubs(); L.classList.add('on'); }, LOAD_HINT_MS);
     } else {
       clearTimeout(this.loadTimer); this.loadTimer = 0;
       L.classList.remove('on');
