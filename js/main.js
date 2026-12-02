@@ -1,25 +1,24 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612012343-22425e';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612012343-22425e';
-import { Assets } from './assets.js?v=202612012343-22425e';
-import { Stage } from './render/stage.js?v=202612012343-22425e';
-import { AudioEngine } from './audio/engine.js?v=202612012343-22425e';
-import { UI } from './ui/ui.js?v=202612012343-22425e';
-import { Input } from './ui/input.js?v=202612012343-22425e';
-import { GameState } from './game/state.js?v=202612012343-22425e';
-import { Director } from './game/director.js?v=202612012343-22425e';
-import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612012343-22425e';
-import { buildProgress } from './game/progress.js?v=202612012343-22425e';
+import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612022117-90e54c';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612022117-90e54c';
+import { Assets } from './assets.js?v=202612022117-90e54c';
+import { Stage } from './render/stage.js?v=202612022117-90e54c';
+import { AudioEngine } from './audio/engine.js?v=202612022117-90e54c';
+import { UI } from './ui/ui.js?v=202612022117-90e54c';
+import { Input } from './ui/input.js?v=202612022117-90e54c';
+import { GameState } from './game/state.js?v=202612022117-90e54c';
+import { Director } from './game/director.js?v=202612022117-90e54c';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612022117-90e54c';
+import { buildProgress } from './game/progress.js?v=202612022117-90e54c';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
 const DEFAULT_HOOK = [
-  '我叫云绮，是大晟的昭宁长公主',
-  '昨夜读了本话本，里头有个跟我同名的侯府假千金',
-  '她给将军下药，逼他娶她。新婚第二天，事情败露了',
-  '书里，她死在了喜房。可今早一睁眼，我成了她',
-  '门外那两个丫头，还当我听不见呢',
+  '我叫云绮，昨夜还是大晟的昭宁长公主',
+  '睡前翻的话本里，有个同名的侯府假千金',
+  '她给将军下药逼婚，新婚次日就该死在喜房里',
+  '可今早一睁眼，我成了她',
 ];
 
 // 加载分段打点（performance.mark，测加载时间用；不上报）：yq:boot 模块全部就绪开始执行、yq:data 剧情与素材清单到齐、yq:title 标题页出现

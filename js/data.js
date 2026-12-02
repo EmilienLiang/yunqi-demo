@@ -1,7 +1,7 @@
 // 读取 story.json 与 manifest.json，建立索引，并给出素材缺失清单。
 // 引擎是“笨”的：演出都写在数据里，这里只做索引和容错。
 
-import { fetchRetry } from './net.js?v=202612012343-22425e';
+import { fetchRetry } from './net.js?v=202612022117-90e54c';
 
 const LOG = '[云绮传]';
 

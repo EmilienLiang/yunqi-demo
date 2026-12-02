@@ -13,8 +13,8 @@
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
 //   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
 //   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612012343-22425e';
-import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612012343-22425e';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612022117-90e54c';
+import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612022117-90e54c';
 
 const LOG = '[云绮传]';
 /** 一场进场后，后台先缓冲本场最先播的高潮镜头，最多等这么久（毫秒）再接着下本场其余各节 */
@@ -885,7 +885,10 @@ export class Director {
       const paras = [];
       for (const p of textParas) { if (p.cont && paras.length) paras[paras.length - 1] += p.t; else paras.push(p.t); }
       for (const p of paras) { card.line(p); await this.wait(0.5); }
-    } else if (fb.text) card.line(fb.text);
+    } else if (fb.text) {
+      // 缺省文字按换行分段（文档 12「收束缺省文字」是两屏）
+      for (const p of String(fb.text).split('\n').filter(Boolean)) { card.line(p); await this.wait(0.5); }
+    }
     await this.wait(0.8);
     card.foot();
     this.setPhase('endfoot', { ending: end ? idx : null });
