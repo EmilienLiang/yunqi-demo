@@ -1,16 +1,16 @@
 // 入口：读数据 → 建舞台/声音/界面/导演 → 标题页 → 开演。
 // 调试参数：?beat=S01.03  ?auto=1&speed=8  ?choices=0101  ?mute=1  ?story=sample  ?manifest=placeholder  ?reset=1  ?fps=1  ?title=0
-import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612022117-90e54c';
-import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612022117-90e54c';
-import { Assets } from './assets.js?v=202612022117-90e54c';
-import { Stage } from './render/stage.js?v=202612022117-90e54c';
-import { AudioEngine } from './audio/engine.js?v=202612022117-90e54c';
-import { UI } from './ui/ui.js?v=202612022117-90e54c';
-import { Input } from './ui/input.js?v=202612022117-90e54c';
-import { GameState } from './game/state.js?v=202612022117-90e54c';
-import { Director } from './game/director.js?v=202612022117-90e54c';
-import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612022117-90e54c';
-import { buildProgress } from './game/progress.js?v=202612022117-90e54c';
+import { parseParams, Flow, Tweens, $, cnNum, clipBufferOn } from './util.js?v=202612030010-6107c4';
+import { loadStory, loadManifest, Story, audit, reportAudit } from './data.js?v=202612030010-6107c4';
+import { Assets } from './assets.js?v=202612030010-6107c4';
+import { Stage } from './render/stage.js?v=202612030010-6107c4';
+import { AudioEngine } from './audio/engine.js?v=202612030010-6107c4';
+import { UI } from './ui/ui.js?v=202612030010-6107c4';
+import { Input } from './ui/input.js?v=202612030010-6107c4';
+import { GameState } from './game/state.js?v=202612030010-6107c4';
+import { Director } from './game/director.js?v=202612030010-6107c4';
+import { track, readTelemetry, initTelemetry, bindGame, setProgress, setPaused, setInGame, onPhase, telemetryDebug, gpuString, rtSummary, rtBuffer } from './game/telemetry.js?v=202612030010-6107c4';
+import { buildProgress } from './game/progress.js?v=202612030010-6107c4';
 
 const LOG = '[云绮传]';
 // 封面引文（文档 12_游戏界面文案.md「封面」定稿）；剧情数据 meta.hook 有值时以数据为准
@@ -188,6 +188,9 @@ async function boot() {
     stage.fx.setSet(key ? ['dust', 'candle_glow'] : ['dust', 'embers']);
     stage.setGrade((assets.plate(plateId) || {}).grade || 'warm', 0);
     stage.fxs.vignetteOverride = 0.4;
+    // 从开场半睁眼（或闭眼）中途回标题：眼睑、虚焦、曝光复原，封面主视觉不被眼睑挡住
+    tweens.kill(stage.fxs, ['lid', 'defocus', 'exposure']);
+    Object.assign(stage.fxs, { lid: 0, defocus: 0, exposure: 1 });
     stage.rig.reset();
     // 极轻的镜头推移：慢慢推近、略向右摇
     stage.rig.setLook([-0.18, 0], 0.01);

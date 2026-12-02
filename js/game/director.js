@@ -13,12 +13,13 @@
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
 //   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
 //   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612022117-90e54c';
-import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612022117-90e54c';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612030010-6107c4';
+import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612030010-6107c4';
 
 const LOG = '[云绮传]';
 /** 一场进场后，后台先缓冲本场最先播的高潮镜头，最多等这么久（毫秒）再接着下本场其余各节 */
 const CLIP_PRIME_MAX_MS = 15000;
+const CLIP_WAKE_FADE = 1.0;       // 开场半睁眼接睁眼镜头：镜头交叉淡入的秒数（其余镜头 0.35 秒）
 const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 // iOS 上浏览器不按 preload 提前缓冲视频（要等 play() 才下），开播前等缓冲只会白等：iOS 不等，照原来边下边播
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1));
@@ -110,6 +111,7 @@ export class Director {
     this.stage.rig.handheldTarget = 1;
     this.stage.fxs.vignetteAddTarget = 0;
     this.stage.fxs.satMulTarget = 1;
+    this.stage.clearDrowse();                 // 开场半睁眼中途跳走 / 回标题：复原眼缝、暖色等
     this.ui.hideEnd();
   }
 
@@ -223,7 +225,9 @@ export class Director {
         await this.race(Promise.all([cardP, setup()]));
       } else await setup();
       if (closed) {
-        Object.assign(st.fxs, { fade: 0, lid: 1, defocus: 1, exposure: 0.35 });
+        // 开场（eye_open，只有第 1 场）：不是全黑，而是半睁眼——很糊、偏暗、眼睑缓慢起伏（见 stage.js DROWSE）
+        if (trans === 'eye_open') st.drowse(window.YQ_DROWSE);
+        else Object.assign(st.fxs, { fade: 0, lid: 1, defocus: 1, exposure: 0.35 });
         this.setPhase('eyesclosed');
       } else {
         this.setPhase('eyeopen');
@@ -320,13 +324,16 @@ export class Director {
         // stage.bg：在眼睑合拢时换机位（fx 重置为新底图默认值，在场角色不动）
         const swap = async () => { await st.setPlate(s.bg); this.plateId = s.bg; };
         if (s.eyes === 'open') (async () => {
+          if (st.drowsing()) st.clearDrowse();
           if (st.fxs.lid < 0.95) await this.tweens.to(st.fxs, { lid: 1 }, 0.22, ease.inCubic);
           await swap();
           if (this.eyesInstant) Object.assign(st.fxs, { lid: 0, defocus: 0, exposure: 1 }); else st.eyeOpen(true);
         })();
         else st.blink(swap);
-      } else if (s.eyes === 'open') { if (st.fxs.lid > 0.3) { if (this.eyesInstant) Object.assign(st.fxs, { lid: 0, defocus: 0, exposure: 1 }); else st.eyeOpen(true); } }
-      else if (s.eyes === 'close') { this.tweens.to(st.fxs, { lid: 1 }, 1.4, ease.inOutSine); this.tweens.to(st.fxs, { defocus: 0.7 }, 1.4); }
+      } else if (s.eyes === 'open') {
+        // eyesInstant（镜头里已经睁开）：直接睁开，并停掉还在走的睁眼补间（开场半睁眼接镜头时，镜头被提前点掉的情况）
+        if (st.fxs.lid > 0.3) { if (this.eyesInstant) { this.tweens.kill(st.fxs, ['lid', 'defocus', 'exposure']); Object.assign(st.fxs, { lid: 0, defocus: 0, exposure: 1 }); } else st.eyeOpen(true); }
+      } else if (s.eyes === 'close') { if (st.drowsing()) st.clearDrowse(); this.tweens.to(st.fxs, { lid: 1 }, 1.4, ease.inOutSine); this.tweens.to(st.fxs, { defocus: 0.7 }, 1.4); }
       else if (s.eyes === 'blink') st.blink();
       if (s.sfx && mode !== 'skip') for (const x of [].concat(s.sfx)) { if (typeof x === 'string') A.sfx(x); else if (x && x.id) A.sfx(x.id, x); }
       if (s.music) A.music(s.music);
@@ -392,7 +399,9 @@ export class Director {
     if (this.pendingClip && this.pendingClip.lineId === line.id) {
       const pc = this.pendingClip; this.pendingClip = null;
       await this.clipReady(pc.clip);
-      clipRun = this.runClip(pc.clip);
+      // 开场半睁眼接睁眼镜头：镜头 1 秒交叉淡入，眼睑在镜头底下退掉（不闪黑、不先露出清楚的底图）
+      const soft = st.wakeIntoClip(CLIP_WAKE_FADE);
+      clipRun = this.runClip(pc.clip, soft ? { fadeIn: CLIP_WAKE_FADE } : null);
       ui.shade(true);
     }
     const apply = (stage, mode) => { if (clipRun && !clipRun.done) deferred.push([stage, mode]); else this.applyStage(stage, false, mode); };
@@ -400,7 +409,8 @@ export class Director {
     else apply(line.stage, 'all');
     for (const c of cues) if (c.sub === 0) apply(c.stage, 'all');
     if (clipRun) clipRun.promise.then(() => {
-      this.eyesInstant = true;            // 视频里已经睁开了眼：不再做一次睁眼动画
+      // 视频里已经睁开了眼：不再做一次睁眼动画。镜头没能播放（被拒、缺文件）时还在半睁眼：照常从半睁眼慢慢睁开
+      this.eyesInstant = !st.drowsing();
       for (const [s, m] of deferred) this.applyStage(s, false, m);
       this.eyesInstant = false;
       deferred.length = 0;
@@ -419,7 +429,8 @@ export class Director {
     const who = line.who;
     let onStage = false, name = '';
     if (kind === 'speech') {
-      name = S.charName(who);
+      // 显示名：台词可带 as（共用编号的群演逐句写称呼），优先用它；音色、在场判断仍按 who
+      name = typeof line.as === 'string' && line.as.trim() ? line.as.trim() : S.charName(who);
       onStage = st.chars.has(who);
       // 数据层面的在场（与素材是否到位无关）
       if (!(this.cast && this.cast.has(who)) && !line.offscreen && !(clipRun && !clipRun.done))
@@ -713,7 +724,7 @@ export class Director {
 
   // ================================================================ 高潮镜头
   /** 启动一段高潮镜头（不阻塞）；返回 { promise, done } */
-  runClip(id) {
+  runClip(id, o) {
     const skip = new Signal();
     let canSkip = false;
     const off = this.tapSig.on(() => { if (canSkip) skip.emit(); });
@@ -722,7 +733,7 @@ export class Director {
     this.audio.choiceMode(true);
     const rec = { done: false };
     this.setPhase('clip', { clip: id });
-    rec.promise = this.stage.clip.play(id, { skip, speed: this.params.speed || 1 }).catch(() => {}).then(() => {
+    rec.promise = this.stage.clip.play(id, { skip, speed: this.params.speed || 1, fadeIn: o && o.fadeIn }).catch(() => {}).then(() => {
       rec.done = true; off(); this.audio.choiceMode(false);
     });
     return rec;
@@ -733,8 +744,9 @@ export class Director {
     if (step.with) { this.pendingClip = { clip: step.clip, lineId: step.with }; return; }   // 下一句开始时一起播
     this.ui.clearSubs(); this.ui.shade(false);
     await this.clipReady(step.clip);
+    const soft = this.stage.wakeIntoClip(CLIP_WAKE_FADE);
     this.audio.duck(true);
-    try { await this.race(this.runClip(step.clip).promise); } finally { this.audio.duck(false); }
+    try { await this.race(this.runClip(step.clip, soft ? { fadeIn: CLIP_WAKE_FADE } : null).promise); } finally { this.audio.duck(false); if (this.stage.drowsing()) this.stage.eyeOpen(true); }   // 镜头没能播放：从半睁眼睁开
   }
 
   /**

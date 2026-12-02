@@ -1,6 +1,6 @@
 // 近景层：第一人称的手、镜中倒影、全屏高潮镜头（clip）。
-import { ease, clipBufferOn } from '../util.js?v=202612022117-90e54c';
-import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202612022117-90e54c';
+import { ease, clipBufferOn } from '../util.js?v=202612030010-6107c4';
+import { makeVideo, destroyVideo, watchMedia } from '../assets.js?v=202612030010-6107c4';
 const T = window.YQThree;
 
 const VS = /* glsl */`
@@ -334,7 +334,7 @@ export class ClipLayer {
   }
 
   /** 播放；返回在播完或被跳过后 resolve 的 Promise。skipSignal 可提前结束。 */
-  async play(id, { skip, speed = 1 } = {}) {
+  async play(id, { skip, speed = 1, fadeIn = 0.35 } = {}) {
     const meta = this.assets.clip(id);
     if (!meta) { console.info('[云绮传] 缺高潮镜头：', id); return; }
     const url = this.assets.url(meta.src);
@@ -364,7 +364,8 @@ export class ClipLayer {
     this.playing = true;
     this.updateScale(meta);
     this.mesh.visible = true;
-    this.tw.to(this.anim, { a: 1 }, 0.35, ease.outCubic);
+    // fadeIn：淡入时长（缺省 0.35 秒；开场半睁眼接睁眼镜头时 1 秒，慢慢交叉淡入）
+    this.tw.to(this.anim, { a: 1 }, fadeIn, fadeIn > 0.35 ? ease.inOutSine : ease.outCubic);
     const dur = (meta.dur || el.duration || 5) / Math.max(0.25, speed);
     await new Promise(res => {
       let done = false;

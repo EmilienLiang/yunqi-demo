@@ -17,6 +17,7 @@
    "line.src：该句来自源 beat.script 的第几条（1 起）。只用于校验和回看，不影响播放。",
    "line.q = [前缀, 后缀]：这句是从叙述段落里按引号拆出来的引语，text 去掉了引号。原文 = q[0] + text + q[1]。若要在回看里还原原文排版，按此拼接。",
    "line.voice：仅在与说话人默认音色不同时出现（'01Q' = 云绮扮齐芸的声线）。",
+   "line.as：这句标签上显示的名字（可选），只在共用一个编号的群演身上出现（如 36 号的「门房」「报信小厮」）。显示名 = line.as || characters[who].name；音色、编号、在场判断仍按 who。",
    "line.scr：升序整数数组，第 i 个元素是第 i 屏从第几个字幕小段（subs 下标）开始，首元素必为 0。一屏 = 该屏各 sub 拼起来整条显示（显示时仍按 UI.subDisplay 去掉行尾句号），对应《上屏字幕》文件里的一行；句中推进手势点一定是屏的起点。subs 仍是时间轴小段：配音时长按 countW 比例分给各 sub，cue 在所属 sub 开始时触发，与分屏无关。例：subs 4 段、scr=[0,2] → 第 1 屏显示 subs[0]+subs[1]，第 2 屏显示 subs[2]+subs[3]。",
    "line.cues = [{sub: k, stage: {...}}]：在第 k 个字幕小段（subs 的下标，0 起）出现时生效的 stage。旁白写到某人入场、某个表情、某个声音的那一句，就落在那一段。没有 cues 支持时，可退化为在整句开头应用。",
    "stage.eyes：'close' 慢慢闭眼并保持；'open' 由黑到虚到实地睁开；'blink' 眨一下。全片第一个 beat 的 transition 是 eye_open：开场保持闭眼（黑场+声音），直到本 beat 第一个 eyes:'open'。",
@@ -361,7 +362,7 @@
   "38": {
    "name": "小丫鬟",
    "tier": "C",
-   "voice": "ICL_uranus_zh_female_huoponvhai_tob",
+   "voice": "zh_female_shuangkuaisisi_uranus_bigtts",
    "voiceRole": "38",
    "rate": 0,
    "emotion": "auto",
@@ -372,7 +373,7 @@
   "39": {
    "name": "司仪",
    "tier": "C",
-   "voice": "zh_male_ruyaqingnian_uranus_bigtts",
+   "voice": "zh_male_dayi_uranus_bigtts",
    "voiceRole": "39",
    "rate": 0,
    "emotion": "auto",
@@ -1543,10 +1544,10 @@
      "id": "S01.04-6",
      "kind": "narr",
      "src": 2,
-     "text": "我抬手拨开碎发，发间银簪却滑下来，啪嗒摔在地上。",
+     "text": "我抬手拨开碎发，发间金簪却滑下来，啪嗒摔在地上。",
      "subs": [
       "我抬手拨开碎发，",
-      "发间银簪却滑下来，啪嗒摔在地上。"
+      "发间金簪却滑下来，啪嗒摔在地上。"
      ],
      "scr": [
       0
@@ -6789,6 +6790,7 @@
         "id": "S02.03-o0-e2",
         "kind": "speech",
         "who": "36",
+        "as": "门房",
         "offscreen": true,
         "text": "大小姐吩咐，小的去请医正。",
         "q": [
@@ -22473,6 +22475,7 @@
      "kind": "speech",
      "src": 4,
      "who": "36",
+     "as": "报信小厮",
      "rate": 25,
      "offscreen": true,
      "text": "快去告诉二小姐！大小姐摔碗了！",

@@ -1,6 +1,6 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612022117-90e54c';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612030010-6107c4';
 
 // ---------------------------------------------------------------- 间隔号
 // 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
@@ -13,7 +13,7 @@ const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
 export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
 export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
 const esc = s => esc0(noDots(s));
-import { paperTexture, inkTexture } from './textures.js?v=202612022117-90e54c';
+import { paperTexture, inkTexture } from './textures.js?v=202612030010-6107c4';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 

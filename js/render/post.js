@@ -93,7 +93,7 @@ void main(){
 // 终合成：整屏不做色彩罩染、不压暗。只有：虚焦（睁眼）、高调柔光泛光、极轻暗角、眼睑、遮幅、黑场。
 const FS_FINAL = /* glsl */`
 uniform sampler2D tMain; uniform sampler2D tBloom; uniform sampler2D tSoft;
-uniform float uDefocus, uBloom, uExposure, uTime, uGrain, uVignette, uLetterbox, uLid, uFade, uAspect, uDpr, uCA;
+uniform float uDefocus, uBloom, uExposure, uTime, uGrain, uVignette, uLetterbox, uLid, uLidY, uWarm, uFade, uAspect, uDpr, uCA;
 uniform vec3 uInk;
 varying vec2 vUv;
 
@@ -109,6 +109,8 @@ void main(){
     c = vec3(texture2D(tMain, uv - ca).r, texture2D(tMain, uv).g, texture2D(tMain, uv + ca).b);
   } else c = texture2D(tMain, uv).rgb;
   if (uDefocus > 0.001) c = mix(c, texture2D(tSoft, uv).rgb, clamp(uDefocus, 0.0, 1.0));
+  // 开场半睁眼（uWarm 0..1，其余时候为 0）：暗处更沉、亮处成团，偏暖橙——糊成一片的喜房里，灯火和窗光是一团团暖色光斑
+  if (uWarm > 0.001) c = mix(c, pow(c, vec3(1.7)) * vec3(1.52, 1.1, 0.72), uWarm);
   // 柔光：屏幕叠加式合成（亮处不会被顶成死白，五官不被糊掉）
   vec3 b = texture2D(tBloom, uv).rgb * uBloom;
   c = 1.0 - (1.0 - c) * (1.0 - min(b, vec3(1.0)));
@@ -129,7 +131,7 @@ void main(){
 
   // 眼睑：上睑下落得多、下睑上抬得少；合拢处透出暗红的光
   if (uLid > 0.001) {
-    vec2 p = uv - vec2(0.5, 0.5 - 0.12 * uLid);
+    vec2 p = uv - vec2(0.5, 0.5 - 0.12 * uLid + uLidY);     // uLidY：眼缝上移（只有开场半睁眼用，其余为 0）
     p.x *= uAspect;
     float w = 0.62;
     float hx = sqrt(max(0.0, 1.0 - (p.x * p.x) / (w * w)));
@@ -188,7 +190,7 @@ export class Post {
     this.mFinal = M(FS_FINAL, {
       tMain: { value: null }, tBloom: { value: null }, tSoft: { value: null },
       uDefocus: { value: 0 }, uBloom: { value: 0.6 }, uExposure: { value: 1 }, uTime: { value: 0 },
-      uGrain: { value: 0.045 }, uVignette: { value: 0.35 }, uLetterbox: { value: 0 }, uLid: { value: 0 },
+      uGrain: { value: 0.045 }, uVignette: { value: 0.35 }, uLetterbox: { value: 0 }, uLid: { value: 0 }, uLidY: { value: 0 }, uWarm: { value: 0 },
       uFade: { value: 0 }, uAspect: { value: 0.5 }, uDpr: { value: 1 }, uCA: { value: 0.3 },
       uInk: { value: new T.Vector3(0.078, 0.063, 0.055) },
     });
@@ -259,7 +261,8 @@ export class Post {
     r.render(fgScene, camera);
     // 4. 全帧虚焦（睁眼、晕眩）
     let soft = this.rtMain.texture;
-    if (p.defocus > 0.003) soft = this.blur(this.rtMain.texture, this.rtQA, this.rtQB, 1.5 + p.defocus * 2.5, 3);
+    //    blurR：指定模糊半径（开场半睁眼用较小的半径、全量混合：很糊但还认得出灯火的光斑）；缺省按 defocus 算
+    if (p.defocus > 0.003) soft = this.blur(this.rtMain.texture, this.rtQA, this.rtQB, p.blurR || 1.5 + p.defocus * 2.5, 3);
     // 5. 泛光：默认只从背景层（底图 + 光源）取高光——灯火会漫过人物轮廓，但白衣服自己不发光；
     //    放高潮镜头时从整帧取
     const g = p.grade;
@@ -297,6 +300,8 @@ export class Post {
     u.uVignette.value = p.vignette;
     u.uLetterbox.value = p.letterbox;
     u.uLid.value = p.lid;
+    u.uLidY.value = p.lidY || 0;
+    u.uWarm.value = p.warm || 0;
     u.uFade.value = p.fade;
     u.uAspect.value = p.aspect;
     u.uDpr.value = this.dpr || 1;
