@@ -13,13 +13,15 @@
 //   endings[i].bg/music/amb、line.echoOf、endingRule.fallback、line.q（回看还原引号）
 //   line.notes[{sub,rows}]  无声旁白：在第 sub 段前（sub=段数时在配音之后）用「笺」逐屏显示 rows，不配音
 //   beat.caption            进入该 beat 时画面上方淡入的时间地点小字（不挡台词）
-import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612030010-6107c4';
-import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612030010-6107c4';
+import { Signal, ease, splitSubs, estimateDuration, haptic, isAbort, LOAD_HINT_MS } from '../util.js?v=202612031216-82633f';
+import { track, beatEnter, note, playSec, pctOf, setInGame, rtSummary } from './telemetry.js?v=202612031216-82633f';
 
 const LOG = '[云绮传]';
 /** 一场进场后，后台先缓冲本场最先播的高潮镜头，最多等这么久（毫秒）再接着下本场其余各节 */
 const CLIP_PRIME_MAX_MS = 15000;
-const CLIP_WAKE_FADE = 1.0;       // 开场半睁眼接睁眼镜头：镜头交叉淡入的秒数（其余镜头 0.35 秒）
+const CLIP_WAKE_FADE = 1.0;
+// 可观察物的停留窗口（自动续播时）：光点亮出后等这么久（游戏秒，点空白处立刻继续）；看完一个、还剩光点时再给一小段
+const OBS_WIN = 3.0, OBS_WIN_MORE = 2.0;       // 开场半睁眼接睁眼镜头：镜头交叉淡入的秒数（其余镜头 0.35 秒）
 const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 // iOS 上浏览器不按 preload 提前缓冲视频（要等 play() 才下），开播前等缓冲只会白等：iOS 不等，照原来边下边播
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1));
@@ -248,12 +250,19 @@ export class Director {
     const steps = beat.steps || [];
     const adv = beat.advance || null;
     const at = adv && adv.at ? adv.at : null;
+    this.obsShown = null;
     for (let i = 0; i < steps.length; i++) {
       this.stepIndex = i;
       const s = steps[i];
       const subHook = at && at.step === i && s.t === 'line' && Number.isInteger(at.sub) && at.sub > 0 ? at.sub : null;
       if (at && at.step === i && subHook == null && !this.advanced) await this.advance(adv);
-      if (s.t === 'line') await this.playLine(s, subHook != null ? { beforeSub: { k: subHook, fn: () => this.advance(adv) } } : {});
+      if (s.t === 'line') {
+        const lo = subHook != null ? { beforeSub: { k: subHook, fn: () => this.advance(adv) } } : {};
+        // 下一步是要给停留窗口的可观察物：光点在这句句末等待时就亮出，这次等待兼作观察窗口
+        if (this.needsObsWindow(steps, i + 1, adv)) lo.obsWindow = () => this.obsWindow(steps[i + 1]);
+        await this.playLine(s, lo);
+      } else if (s.t === 'observe' && this.obsShown === s) this.obsShown = null;          // 已在上一句句末亮出、给过窗口
+      else if (s.t === 'observe' && this.needsObsWindow(steps, i, adv)) await this.obsWindow(s);   // 前面不是台词：在这里给窗口
       else await this.execStep(s);
       await this.drainObservations();
     }
@@ -261,6 +270,7 @@ export class Director {
     if (st.fxs.lid > 0.5) await this.race(st.eyeOpen(false));     // 数据忘了睁眼时兜底
     if (adv && !this.advanced) await this.advance(adv);
     else await this.wait(0.6);
+    await this.drainObservations();        // 节末这 0.6 秒里点的光点也播（原来会丢掉）
     this.ui.clearGlints();
     return this.chosenNext || beat.next || null;
   }
@@ -526,9 +536,11 @@ export class Director {
     if (notesAt.has(subs.length)) {
       ui.clearSubs();
       await this.playNotes(notesAt.get(subs.length), { id: line.id, k: subs.length });
+      if (opts.obsWindow) await opts.obsWindow();
       return;
     }
-    // 句间
+    // 句间（下一步是要给停留窗口的可观察物时，这次等待就是窗口）
+    if (opts.obsWindow && await opts.obsWindow()) return;
     if (this.params.auto) await this.wait(0.2);
     else if (this.auto) await this.flow.waitOr(0.38, this.tapSig);
     else {
@@ -648,11 +660,61 @@ export class Director {
     const beatId = this.beatId;
     const seen = (this.state.run.seen[beatId] || []);
     const avail = items.map((it, i) => ({ ...it, i })).filter(it => !seen.includes(it.i));
-    if (!avail.length) return;
+    if (!avail.length) return 0;
     this.ui.glints(avail, k => {
       this.obsQueue.push({ beatId, item: avail[k] });
       this.obsSig.emit();
     });
+    return avail.length;
+  }
+
+  /**
+   * 第 i 步的可观察物要不要「停留窗口」：observe 只登记光点、不停，点了要等下一个步骤边界才播；
+   * 光点后面紧跟动作手势（下一步就是手势点，或它是最后一步而节末还有手势）时，等手势本身就是窗口（例：S01.01），不另给；
+   * 其余情况（光点在节中、或手势已经做过的节末）给窗口。?auto 调试不给。
+   */
+  needsObsWindow(steps, i, adv) {
+    const s = steps[i];
+    if (!s || s.t !== 'observe' || this.params.auto) return false;
+    if (adv && !this.advanced) {
+      const at = adv.at || null;
+      if (at && at.step === i + 1 && !(Number.isInteger(at.sub) && at.sub > 0)) return false;
+      if (!at && i === steps.length - 1) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 可观察物的停留窗口：亮出光点，等玩家看（字幕留在屏上，下方「继续」呼吸点表示在等）。
+   * 点光点：立刻播那条观察，播完还剩光点就再等；点空白处：结束窗口往下走。
+   * 自动续播：等 OBS_WIN 秒（看完一个、还剩光点再等 OBS_WIN_MORE 秒）自己往下走；关掉自动续播：等点按（就是句末本来要等的那一下）。
+   * 窗口过后光点照旧留到本节结束，再点就在下一个步骤边界播。返回 false：没有可看的光点（都看过了），调用方照常等待。
+   */
+  async obsWindow(step) {
+    this.obsShown = step;
+    if (!this.registerObserve(step)) return false;
+    const ui = this.ui, saved = this.phase;
+    const win = new Signal();
+    let what = null;
+    const offs = [this.tapSig.on(() => { what = 'tap'; win.emit(); }), this.obsSig.on(() => { what = 'obs'; win.emit(); })];
+    try {
+      for (let n = 0; ui.glintsLeft(); n++) {
+        what = null;
+        ui.nextHint(true);
+        this.setPhase('obswin', { n: ui.glintsLeft(), auto: !!this.auto });
+        if (this.obsQueue.length) what = 'obs';                 // 亮出的瞬间就点了
+        else if (this.auto) await this.flow.waitOr(n ? OBS_WIN_MORE : OBS_WIN, win);
+        else await this.race(new Promise(r => win.once(r)));
+        ui.nextHint(false);
+        if (what !== 'obs') break;
+        await this.drainObservations();
+      }
+    } finally {
+      offs.forEach(f => f());
+      ui.nextHint(false);
+      if (this.phase === 'obswin') this.phase = saved;
+    }
+    return true;
   }
 
   async drainObservations() {

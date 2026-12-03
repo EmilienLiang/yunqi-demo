@@ -1,6 +1,6 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612030010-6107c4';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612031216-82633f';
 
 // ---------------------------------------------------------------- 间隔号
 // 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
@@ -13,7 +13,7 @@ const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
 export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
 export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
 const esc = s => esc0(noDots(s));
-import { paperTexture, inkTexture } from './textures.js?v=202612030010-6107c4';
+import { paperTexture, inkTexture } from './textures.js?v=202612031216-82633f';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -521,11 +521,17 @@ export class UI {
   }
   updateGlints(project) {
     if (!this.glintItems) return;
+    const W = this.stageEl.clientWidth || 390, H = this.stageEl.clientHeight || 844, m = 30 * (W / 390);
     for (const g of this.glintItems) {
-      const [x, y] = project(g.at[0], g.at[1]);
+      let [x, y] = project(g.at[0], g.at[1]);
+      // 光点出了画面（镜头朝着别处，竖屏只看得到底图的一部分）：贴在画面边上（离边 30px），点了照样播那条观察
+      const ex = Math.min(W - m, Math.max(m, x)), ey = Math.min(H - 2 * m, Math.max(2 * m, y));
+      const edge = ex !== x || ey !== y;
+      if (g.edge !== edge) { g.edge = edge; g.b.classList.toggle('edge', edge); }
+      x = ex; y = ey;
       g.b.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
       // 标签别出画：按标签实际宽度判断，居中放不下时改为向内对齐
-      const w = this.stageEl.clientWidth || 390;
+      const w = W;
       if (!g.lw) { const l = g.b.querySelector('.lbl'); g.lw = (l && l.offsetWidth) || 0; }   // 还没显示出来时量到 0，下一帧再量
       const half = g.lw / 2 + 8;
       const side = x - half < 0 ? 'l' : x + half > w ? 'r' : 'c';
@@ -539,6 +545,8 @@ export class UI {
       }
     }
   }
+  /** 还没看过的光点个数 */
+  glintsLeft() { return this.glintItems ? this.glintItems.filter(g => !g.b.classList.contains('seen')).length : 0; }
   clearGlints() {
     if (!this.glintItems) return;
     for (const g of this.glintItems) { g.b.classList.remove('on'); const b = g.b; setTimeout(() => b.remove(), 900); }
