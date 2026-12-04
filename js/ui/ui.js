@@ -1,6 +1,6 @@
 // 界面层（DOM）：字幕、动作提示、选择卡、信物提示、微光点、菜单印记与面板、换场题卡、结局卡、标题页、加载。
 // 视觉：金色细线 + 朱砂印章；除字幕、动作提示、选项外不常驻控件。
-import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612031216-82633f';
+import { $, el, esc as esc0, cnNum, sleep, LOAD_HINT_MS } from '../util.js?v=202612041847-7b3fe7';
 
 // ---------------------------------------------------------------- 间隔号
 // 上屏的文字里不出现间隔号「·」（及相近的 • ・ ‧ ∙ ･）。用户的文档 2026-12-01 起已不写间隔号（文档/12_游戏界面文案.md「题签排版」：
@@ -13,7 +13,7 @@ const SEPS = /\s*[·•・‧∙･│｜|]\s*|\s+[-–—]\s+/g;
 export function noDots(s) { return String(s ?? '').replace(DOTS, '　').trim(); }
 export function sepHTML(s) { return String(s ?? '').split(SEPS).map(x => esc0(x.trim())).filter(Boolean).join('<i class="sep" aria-hidden="true"></i>'); }
 const esc = s => esc0(noDots(s));
-import { paperTexture, inkTexture } from './textures.js?v=202612031216-82633f';
+import { paperTexture, inkTexture } from './textures.js?v=202612041847-7b3fe7';
 
 const HINT = { tap: '轻点', hold: '按住', swipe_up: '上滑', swipe_down: '下滑', swipe_left: '左滑', swipe_right: '右滑' };
 
@@ -621,8 +621,9 @@ export class UI {
       const sub = `本局 ${nowN} 件　历来 ${seenN}/${story.meta.tokenTotal || total}`;
       head += `<small>${sub}</small>`;
       body = '<div class="tokens">' + story.flags.map(f => {
-        if (now.has(f)) return `<div class="tk now"><span>${esc(f)}</span></div>`;
-        if (seen.has(f)) return `<div class="tk past"><span>${esc(f)}</span></div>`;
+        const n = [...noDots(f)].length;           // 字数：长名字在 CSS 里收字距 / 略缩字号，一列排完、不压「今」印
+        if (now.has(f)) return `<div class="tk now"><span style="--n:${n}">${esc(f)}</span></div>`;
+        if (seen.has(f)) return `<div class="tk past"><span style="--n:${n}">${esc(f)}</span></div>`;
         return `<div class="tk none"><span>未得</span></div>`;
       }).join('') + '</div><p class="tokens-note">每一次选择都会留下一件信物，往后的戏里自有回应。换一种选法，匣子里会多出别的东西。</p>';
       this.emit('tokenbox');
@@ -724,10 +725,22 @@ export class UI {
       if (b.dataset.a === 'tokens') this.openSheet('tokens');
     };
     // 正文较长、一屏放不下时逐级收紧（字号、行距、上方留白），仍放不下才滚动
+    const over = () => E.scrollHeight > E.clientHeight + 1;
+    const len = s => [...s.textContent].length;
     const fit = () => {
       E.classList.remove('dense', 'dense2');
-      if (E.scrollHeight > E.clientHeight + 1) E.classList.add('dense');
-      if (E.scrollHeight > E.clientHeight + 1) E.classList.add('dense2');
+      for (const s of E.querySelectorAll('.mine span.two')) s.classList.remove('two');
+      if (over()) E.classList.add('dense');
+      if (over()) E.classList.add('dense2');
+      // 小屏上还放不下（本局有 9–11 字的长信物，竖签一排被最长的那张撑高）：从最长的竖签起折成两列，直到放得下；6 字以内不折。
+      // 量的时候底栏还带着淡入前的 translateY(10u)、正文段落还在 subIn 动画里，scrollHeight 会多出十来个 u：超出 12u 才算放不下
+      const u = (this.stageEl.clientWidth || 390) / 390;
+      const slips = [...E.querySelectorAll('.mine span')].sort((a, b) => len(b) - len(a));
+      for (const s of slips) {
+        if (E.scrollHeight - E.clientHeight <= 12 * u || len(s) <= 6) break;
+        s.style.setProperty('--h', Math.ceil(len(s) / 2));
+        s.classList.add('two');
+      }
     };
     return {
       line: text => { const p = el('p'); p.textContent = noDots(text); $('.text', E).appendChild(p); fit(); },

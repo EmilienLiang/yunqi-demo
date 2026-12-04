@@ -259,8 +259,12 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .vol .note { font-size: calc(var(--u) * 12); color: rgba(246, 239, 226, .5); letter-spacing: .1em; line-height: 1.8; }
 
 .tokens { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--u) * 10); }
-.tk { position: relative; height: calc(var(--u) * 168); border-radius: 2px; display: flex; justify-content: center; padding-top: calc(var(--u) * 14); border: 1px solid rgba(201, 164, 92, .18); background: rgba(239, 230, 212, .03); }
-.tk span { writing-mode: vertical-rl; text-orientation: upright; font-size: calc(var(--u) * 13); letter-spacing: .16em; color: rgba(201, 164, 92, .55); line-height: 1.25; }
+/* 信物名 5–11 字（2026-12 数据最长 11 字「兰香认得我躲开的那一步」）。字在卡顶下 14u 起排，「今」印在距底 8u、高 18u：
+   卡高 190u，留给字的长度 --tkL = 138u（最后一个字的字框到印上沿还空 10u 左右）。≤9 字照原样（13u、字距 .16em）；更长的先收字距、再略缩字号，
+   始终一列排完（--n = 字数，ui.js 写在 span 上）。不支持 min() 的旧浏览器退回原样式 */
+.tk { position: relative; height: calc(var(--u) * 190); --tkL: calc(var(--u) * 138); border-radius: 2px; display: flex; justify-content: center; padding-top: calc(var(--u) * 14); border: 1px solid rgba(201, 164, 92, .18); background: rgba(239, 230, 212, .03); }
+.tk span { writing-mode: vertical-rl; text-orientation: upright; white-space: nowrap; font-size: calc(var(--u) * 13); letter-spacing: .16em; color: rgba(201, 164, 92, .55); line-height: 1.25;
+  font-size: min(calc(var(--u) * 13), calc(var(--tkL) / (var(--n, 1) * 1.04))); letter-spacing: min(.16em, calc(var(--tkL) / var(--n, 1) - 1em)); }
 .tk.now { background: var(--paper) var(--paper-img) center / cover; border-color: rgba(160, 120, 50, .6); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
 .tk.now span { color: #2a1d17; }
 .tk.now::after { content: "今"; position: absolute; bottom: calc(var(--u) * 8); left: 50%; transform: translateX(-50%) rotate(-6deg); width: calc(var(--u) * 18); height: calc(var(--u) * 18); display: flex; align-items: center; justify-content: center; background: var(--cinnabar); color: var(--paper); font-size: calc(var(--u) * 10.5); border-radius: 2px; }
@@ -325,6 +329,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--u) * 24), #000 calc(100% - var(--u) * 24), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--u) * 24), #000 calc(100% - var(--u) * 24), transparent 100%); }
 #endcard .mine::-webkit-scrollbar { display: none; }
 #endcard .mine span { flex: none; writing-mode: vertical-rl; text-orientation: upright; padding: calc(var(--u) * 8) calc(var(--u) * 4); font-size: calc(var(--u) * 11.5); letter-spacing: .1em; line-height: 1.2; color: #2a1d17; background: var(--paper) var(--paper-img) center / cover; border-radius: 2px; box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+/* 折成两列的竖签（ui.js endCard 的 fit()：小屏放不下时才折）：每列 --h 个字（字距 .1em，每字 1.1em），加上下内边距 */
+#endcard .mine span.two { max-height: calc(var(--h) * 1.1em + var(--u) * 16 + 1px); }
 #endcard .lbl b { font-weight: 400; color: rgba(246, 239, 226, .5); letter-spacing: .1em; margin-left: .6em; }
 #endcard .stat { display: flex; align-items: center; gap: calc(var(--u) * 10); font-size: calc(var(--u) * 13); letter-spacing: .25em; color: rgba(246, 239, 226, .75); margin-bottom: calc(var(--u) * 18); }
 #endcard .stat i { width: calc(var(--u) * 7); height: calc(var(--u) * 7); transform: rotate(45deg); border: 1px solid var(--gold-a); display: inline-block; }
